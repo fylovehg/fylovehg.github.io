@@ -1,0 +1,708 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"><link rel="shortcut icon" href="/assets/imgs/favicon.ico" type="image/x-icon"><title>TCP内部原理和UDP编程 | Hexo</title><meta name="keywords" content=""><link rel="stylesheet" href="https://fastly.jsdelivr.net/npm/@fortawesome/fontawesome-free@latest/css/all.min.css"><link rel="stylesheet" href="https://at.alicdn.com/t/c/font_3435803_wadmwlqwhps.css"><link rel="stylesheet" href="/style/index.css"><link rel="stylesheet" href="/assets/lib/prettify/prettify.css"><link rel="stylesheet" href="/assets/lib/fancybox/fancybox.css"><meta name="generator" content="Hexo 8.1.2"></head><body><div id="app"><header class="header yu13_p_30" id="header"><div class="header_left"><h1 class="yu13_logo"><a id="logo" href="/">Hexo</a></h1></div><div class="header_right"><div class="header_search yu13_cursor yu13_hover" id="search"><i class="yufont icon-sousuo"></i></div><div class="line yu13_p_10"></div><nav class="header_nav"><ul class="nav"><li class="menu_nav"><a href="/"><i class="fas"></i><span> 首页</span></a></li><li class="menu_nav"><a href="/archives"><i class="fas"></i><span> 归档</span></a></li><li class="menu_nav"><a href="/categorys"><i class="fas"></i><span> 分类</span></a></li><li class="menu_nav"><a href="/tags"><i class="fas"></i><span> 标签</span></a></li><li class="menu_nav"><a href="/links"><i class="fas"></i><span> 友情链接</span></a></li></ul></nav></div></header><div class="article_topbg" style="background-image: url('/assets/imgs/top_bg.jpg')"><div class="topbg_container"><h1 class="title">TCP内部原理和UDP编程</h1><div class="info"><div class="article_meta"><div class="left"><span class="avatar"><img class="yu13_img_rotate" src="/assets/imgs/avatar.png" alt=""/><a href="/about">FY</a></span><span><i class="yufont icon-yingyong"></i><span>暂无分类</span></span><span><i class="yufont icon-rili"></i>2026-12-11</span></div></div></div></div></div><div class="container log_container clearfix"><div class="article_content left"> <div class="article_main"><article class="content"><div class="content_text article_text"> <h1 id="Linux-网络编程基础：TCP-原理、UDP-编程与套接字选项"><a href="#Linux-网络编程基础：TCP-原理、UDP-编程与套接字选项" class="headerlink" title="Linux 网络编程基础：TCP 原理、UDP 编程与套接字选项"></a>Linux 网络编程基础：TCP 原理、UDP 编程与套接字选项</h1><blockquote>
+<p>整理自《Linux 系统精讲 · 网络编程基础》第 10.1 ～ 10.9 课（讲师：冯老师 &#x2F; 王老师）。<br>文中代码按老师课堂讲解的思路还原，并修正了语音转写中的同音错字（如”套节字”→”套接字”、”教验”→”校验”、”豹纹”→”报文”）。老师强调：<strong>代码不用背，把流程逻辑理顺，顺着链条自然就能写出来。</strong></p>
+</blockquote>
+<hr>
+<h2 id="目录"><a href="#目录" class="headerlink" title="目录"></a>目录</h2><ul>
+<li><a href="#%E4%B8%80tcp-%E9%80%9A%E4%BF%A1%E7%9A%84%E4%B8%89%E4%B8%AA%E6%AD%A5%E9%AA%A4">一、TCP 通信的三个步骤</a></li>
+<li><a href="#%E4%BA%8C%E4%B8%89%E6%AC%A1%E6%8F%A1%E6%89%8B101">二、三次握手（10.1）</a></li>
+<li><a href="#%E4%B8%89%E5%9B%9B%E6%AC%A1%E6%8C%A5%E6%89%8B%E4%B8%8E-time_wait102">三、四次挥手与 TIME_WAIT（10.2）</a></li>
+<li><a href="#%E5%9B%9Budp-%E7%9A%84%E5%9F%BA%E6%9C%AC%E5%8E%9F%E7%90%86103">四、UDP 的基本原理（10.3）</a></li>
+<li><a href="#%E4%BA%94udp-%E7%BC%96%E7%A8%8B%E6%A8%A1%E5%9E%8B%E4%B8%8E%E5%85%B3%E9%94%AE%E5%87%BD%E6%95%B0104">五、UDP 编程模型与关键函数（10.4）</a></li>
+<li><a href="#%E5%85%ADudp-%E5%9B%9E%E5%A3%B0%E6%9C%8D%E5%8A%A1%E5%99%A8105">六、UDP 回声服务器（10.5）</a></li>
+<li><a href="#%E4%B8%83udp-%E5%AE%A2%E6%88%B7%E7%AB%AF106">七、UDP 客户端（10.6）</a></li>
+<li><a href="#%E5%85%AB%E5%AE%A2%E6%88%B7%E7%AB%AF%E4%B8%8E%E6%9C%8D%E5%8A%A1%E7%AB%AF%E8%BF%9E%E8%B0%83107">八、客户端与服务端连调（10.7）</a></li>
+<li><a href="#%E4%B9%9D%E5%A5%97%E6%8E%A5%E5%AD%97%E9%80%89%E9%A1%B9getsockopt--setsockopt108">九、套接字选项：getsockopt &#x2F; setsockopt（10.8）</a></li>
+<li><a href="#%E5%8D%81so_reuseaddr-%E4%B8%8E%E7%AB%AF%E5%8F%A3%E9%87%8D%E7%94%A8109">十、SO_REUSEADDR 与端口重用（10.9）</a></li>
+<li><a href="#%E5%8D%81%E4%B8%80%E9%80%9F%E6%9F%A5%E8%A1%A8%E4%B8%8E%E6%98%93%E9%94%99%E7%82%B9">十一、速查表与易错点</a></li>
+</ul>
+<hr>
+<h2 id="一、TCP-通信的三个步骤"><a href="#一、TCP-通信的三个步骤" class="headerlink" title="一、TCP 通信的三个步骤"></a>一、TCP 通信的三个步骤</h2><p>一次完整的 TCP 通信分为三个阶段：</p>
+<table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>动作</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td><strong>建立连接</strong></td>
+<td>三次握手，由客户端发起</td>
+</tr>
+<tr>
+<td>2</td>
+<td><strong>数据交换</strong></td>
+<td>连接建立后双方收发数据</td>
+</tr>
+<tr>
+<td>3</td>
+<td><strong>断开连接</strong></td>
+<td>四次挥手，客户端或服务器均可主动发起</td>
+</tr>
+</tbody></table>
+<p><strong>为什么主动连接的一方总是客户端？</strong></p>
+<p>服务器在被连接之前，根本不知道客户端在哪里（是手机、PC 还是别的设备）。只有连接建立后，服务器才能通过 IP 和后续数据判断对方身份。因此：</p>
+<ul>
+<li>被动等待连接的一方 → <strong>服务器</strong>：需要 <code>bind</code> 绑定地址、<code>listen</code> 监听</li>
+<li>主动发起连接的一方 → <strong>客户端</strong>：不需要绑定 IP，也不需要监听</li>
+</ul>
+<hr>
+<h2 id="二、三次握手（10-1）"><a href="#二、三次握手（10-1）" class="headerlink" title="二、三次握手（10.1）"></a>二、三次握手（10.1）</h2><h3 id="2-1-流程"><a href="#2-1-流程" class="headerlink" title="2.1 流程"></a>2.1 流程</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line">客户端（套接字 A）                       服务器（套接字 B）</span><br><span class="line">        |                                        |</span><br><span class="line">        |--- ① SYN  (seq = x)  -----------------&gt;|   &quot;我有数据要传给你，我们建立连接吧&quot;</span><br><span class="line">        |                                        |</span><br><span class="line">        |&lt;-- ② SYN + ACK (seq = y, ack = x+1) ---|   &quot;我已就绪，可以开始下一步&quot;</span><br><span class="line">        |                                        |</span><br><span class="line">        |--- ③ ACK (ack = y+1) -----------------&gt;|   &quot;谢谢你受理我的请求&quot;</span><br><span class="line">        |                                        |</span><br><span class="line">     连接建立（ESTABLISHED）                   连接建立（ESTABLISHED）</span><br></pre></td></tr></table></figure>
+
+<ul>
+<li>三次握手中，<strong>两次由客户端发出，一次由服务器发出</strong>。</li>
+<li><strong>第二次握手完成时，客户端就认为连接已建立</strong>；服务器要等到<strong>第三次握手</strong>收到后才正式承认连接。</li>
+</ul>
+<h3 id="2-2-seq-与-ack-的关系"><a href="#2-2-seq-与-ack-的关系" class="headerlink" title="2.2 seq 与 ack 的关系"></a>2.2 seq 与 ack 的关系</h3><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>含义</th>
+<th>关系</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>seq</code></td>
+<td>本方发送数据包的序号</td>
+<td>下一个包的 <code>ack</code> &#x3D; 本次 <code>seq + 1</code></td>
+</tr>
+<tr>
+<td><code>ack</code></td>
+<td>对对方上一个包的确认号</td>
+<td>针对的是<strong>对方</strong>刚发来的那个包</td>
+</tr>
+</tbody></table>
+<p>要点：</p>
+<ul>
+<li><code>seq</code> 与 <code>ack</code> 是<strong>跨包对应</strong>的，不是同一个包里的两个字段互相比较。</li>
+<li><code>seq</code> 和 <code>ack</code> 的数值可以相同（例如都是 1001），因为它们描述的是不同方向的事：<code>ack = 1001</code> 表示确认对方序号为 1000 的包；而本方的 <code>seq = 1001</code> 将由对方下次回 <code>ack = 1002</code> 来确认。</li>
+<li>第一次握手只有 <code>seq</code>，没有 <code>ack</code>（它是发起方，没有可确认的对象）。</li>
+</ul>
+<h3 id="2-3-SYN-与”同步”"><a href="#2-3-SYN-与”同步”" class="headerlink" title="2.3 SYN 与”同步”"></a>2.3 SYN 与”同步”</h3><ul>
+<li>握手报文中的 <code>SYN</code> 表示<strong>同步</strong>，用于双方同步初始序列号。</li>
+<li>TCP 的消息是<strong>同步</strong>的：发送后必须等到应答确认成功，才继续下一步；超时未收到应答则触发重传或报错。</li>
+<li>这里的”同步”与后面程序设计里的”异步处理”（收到数据不立即处理）<strong>不是一回事</strong>，注意区分。</li>
+</ul>
+<h3 id="2-4-生活化理解（老师的比喻）"><a href="#2-4-生活化理解（老师的比喻）" class="headerlink" title="2.4 生活化理解（老师的比喻）"></a>2.4 生活化理解（老师的比喻）</h3><p>夜黑风高，你在小区看见一个熟人：</p>
+<ol>
+<li><strong>你招手</strong> → 第一次握手；</li>
+<li><strong>对方点头微笑并向你招手</strong> → 第二次握手（应答 + 反向确认，是<strong>一个动作</strong>）；</li>
+<li><strong>你再点头微笑</strong> → 第三次握手。</li>
+</ol>
+<p>双方都确认了”我认识你、你也认识我”，之后才能一起去做后面的事。</p>
+<h3 id="2-5-SYN-Flood：利用三次握手缺陷的攻击"><a href="#2-5-SYN-Flood：利用三次握手缺陷的攻击" class="headerlink" title="2.5 SYN Flood：利用三次握手缺陷的攻击"></a>2.5 SYN Flood：利用三次握手缺陷的攻击</h3><p>攻击方式：</p>
+<ol>
+<li>攻击者发送第一次握手请求；</li>
+<li>服务器应答（第二次握手），并为该半连接分配资源；</li>
+<li>攻击者<strong>不发送第三次握手</strong>，直接消失，然后换一个地址重复上述过程。</li>
+</ol>
+<p>后果：</p>
+<ul>
+<li>服务器为大量半连接保留资源，<strong>等待超时通常长达约 2 小时</strong>；</li>
+<li>这种占用发生在 <strong>TCP 协议层</strong>，应用程序层几乎没有感知：<code>accept</code> 永远不会返回，但主机的网络性能会急剧下降。</li>
+</ul>
+<p>防范：必须在协议层做监控与清理，把残留的半连接套接字回收掉。</p>
+<hr>
+<h2 id="三、四次挥手与-TIME-WAIT（10-2）"><a href="#三、四次挥手与-TIME-WAIT（10-2）" class="headerlink" title="三、四次挥手与 TIME_WAIT（10.2）"></a>三、四次挥手与 TIME_WAIT（10.2）</h2><h3 id="3-1-流程"><a href="#3-1-流程" class="headerlink" title="3.1 流程"></a>3.1 流程</h3><p>断开连接的一方可以是客户端，也可以是服务器（与建立连接不同）。</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line">主机 A（主动断开方）                     主机 B（被动方）</span><br><span class="line">        |                                        |</span><br><span class="line">        |--- ① FIN  ---------------------------&gt;|   &quot;我希望断开连接&quot;</span><br><span class="line">        |                                        |</span><br><span class="line">        |&lt;-- ② ACK  ----------------------------|   &quot;收到，但此时还没断开&quot;</span><br><span class="line">        |                                        |</span><br><span class="line">        |&lt;-- ③ FIN  ----------------------------|   &quot;我这边也准备好了，可以断开&quot;</span><br><span class="line">        |                                        |</span><br><span class="line">        |--- ④ ACK  ---------------------------&gt;|   &quot;好，谢谢合作，下次再见&quot;</span><br><span class="line">        |                                        |</span><br><span class="line">   进入 TIME_WAIT 状态                          连接关闭</span><br></pre></td></tr></table></figure>
+
+<p>要点：</p>
+<ul>
+<li>收到 <code>FIN</code> 后回 <code>ACK</code> 只是”知道了”，<strong>此时连接并未真正断开</strong>；</li>
+<li>必须等被动方也发出 <code>FIN</code>、主动方再回 <code>ACK</code>，连接才算真正关闭；</li>
+<li>主动断开的一方最后会进入 <strong>TIME_WAIT</strong> 状态（详见第十节）。</li>
+</ul>
+<h3 id="3-2-为什么断开连接”很耗时”"><a href="#3-2-为什么断开连接”很耗时”" class="headerlink" title="3.2 为什么断开连接”很耗时”"></a>3.2 为什么断开连接”很耗时”</h3><p>主动方需要等待对方<strong>两个</strong>报文（<code>ACK</code> 与 <code>FIN</code>）再作应答，一来一回至少增加两个 RTT。</p>
+<p>老师的估算（局域网 RTT ≈ 30 ms）：</p>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>断开耗时</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1 个客户端</td>
+<td>约 60 ms</td>
+</tr>
+<tr>
+<td>10 个客户端</td>
+<td>约 0.6 s</td>
+</tr>
+<tr>
+<td>1000 个客户端</td>
+<td>约 6 s</td>
+</tr>
+<tr>
+<td>10000 个客户端</td>
+<td>数十秒</td>
+</tr>
+</tbody></table>
+<p><strong>关键结论</strong>：断开连接必须断干净，不能”直接掐断”，但<strong>不能把断开过程放在服务器主逻辑线程里串行处理</strong>。</p>
+<h3 id="3-3-对服务器设计的启示"><a href="#3-3-对服务器设计的启示" class="headerlink" title="3.3 对服务器设计的启示"></a>3.3 对服务器设计的启示</h3><p>游戏服务器、百万在线的系统中，随时有大量用户上下线。正确做法是：</p>
+<ol>
+<li>客户端发送下线指令；</li>
+<li>服务器收到后，先把”可以下线”的响应发回客户端，让客户端先行退出；</li>
+<li>把该客户端的<strong>断开与资源释放交给单独的线程慢慢处理</strong>，不阻塞主逻辑。</li>
+</ol>
+<blockquote>
+<p>代码逻辑本身看不出问题：100 个客户端测试正常，1000 个勉强，到 1 万个真实并发时就会崩。这类问题只能从协议原理出发去定位。</p>
+</blockquote>
+<hr>
+<h2 id="四、UDP-的基本原理（10-3）"><a href="#四、UDP-的基本原理（10-3）" class="headerlink" title="四、UDP 的基本原理（10.3）"></a>四、UDP 的基本原理（10.3）</h2><p>TCP&#x2F;IP 模型的传输层主要有两个协议：TCP 与 UDP，二者同等重要，适用场景不同。只会 TCP 就是”一条腿走路”。</p>
+<h3 id="4-1-比喻：写信"><a href="#4-1-比喻：写信" class="headerlink" title="4.1 比喻：写信"></a>4.1 比喻：写信</h3><table>
+<thead>
+<tr>
+<th>写信</th>
+<th>UDP</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>信封里装内容</td>
+<td>把数据装进 UDP 数据报</td>
+</tr>
+<tr>
+<td>信封上写收信人地址</td>
+<td>填写目标 IP 和端口</td>
+</tr>
+<tr>
+<td>信封上写寄信人地址</td>
+<td>填写本机地址</td>
+</tr>
+<tr>
+<td>投进邮筒</td>
+<td>调用 <code>sendto</code> 发送</td>
+</tr>
+<tr>
+<td>邮局层层中转</td>
+<td>路由器逐跳转发</td>
+</tr>
+<tr>
+<td>对方是否收到，未知</td>
+<td>无应答，不可靠</td>
+</tr>
+</tbody></table>
+<h3 id="4-2-UDP-的特点"><a href="#4-2-UDP-的特点" class="headerlink" title="4.2 UDP 的特点"></a>4.2 UDP 的特点</h3><ul>
+<li><strong>不可靠</strong>：发出去后对方是否收到，发送方不知道，除非对方回信。</li>
+<li><strong>可能丢包</strong>：无法杜绝，丢包率只能控制在一定范围内。</li>
+<li><strong>可能乱序</strong>：先发的包可能后到。原因是不同包可能走不同路由，而路由器瞬时状态（负载、温度等）会变化。</li>
+<li><strong>无连接</strong>：没有三次握手，随时上线就发，随时下线就走。</li>
+<li><strong>效率高</strong>：不需要应答、不需要分配序号，流程短，所以速度快。</li>
+</ul>
+<h3 id="4-3-TCP-与-UDP-的取舍"><a href="#4-3-TCP-与-UDP-的取舍" class="headerlink" title="4.3 TCP 与 UDP 的取舍"></a>4.3 TCP 与 UDP 的取舍</h3><table>
+<thead>
+<tr>
+<th>对比项</th>
+<th>TCP</th>
+<th>UDP</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>可靠性</td>
+<td>可靠，确认应答、重传</td>
+<td>不可靠，只管发</td>
+</tr>
+<tr>
+<td>速度</td>
+<td>慢（有连接建立&#x2F;断开与流控制）</td>
+<td>快</td>
+</tr>
+<tr>
+<td>连接</td>
+<td>面向连接</td>
+<td>无连接</td>
+</tr>
+<tr>
+<td>典型场景</td>
+<td>每个字节都不能丢的数据</td>
+<td>视频、音频、直播等实时性要求高的场景</td>
+</tr>
+</tbody></table>
+<p>要点：</p>
+<ul>
+<li>TCP <strong>永远不会比 UDP 快</strong>，因为它必须等待应答。</li>
+<li>每次传输的数据量越大，TCP 的效率越接近 UDP，但不会超过。</li>
+<li>不要”一刀切”：实时性要求高的场景（看直播、看视频）偶尔丢几帧可以接受；每个数据都重要的场景才必须用 TCP。</li>
+</ul>
+<h3 id="4-4-二者结合使用"><a href="#4-4-二者结合使用" class="headerlink" title="4.4 二者结合使用"></a>4.4 二者结合使用</h3><p>实际的网络视频协议常常 <strong>TCP + UDP 一起用</strong>：</p>
+<ul>
+<li><strong>UDP 传输数据</strong>（视频流本身）；</li>
+<li><strong>TCP 做控制与质量监测</strong>：服务器隔一段时间（如 1 秒）通过 TCP 询问客户端”你收到了多少包”，对比自己发出的数量。</li>
+<li>发现丢包严重时，通过控制指令让客户端<strong>加大缓冲区</strong>（例如从缓冲 100 个包提高到 1000 个包）再继续播放。</li>
+</ul>
+<p>这就是视频 App 在电梯、高铁、山区里出现”缓冲”的原因。</p>
+<p>另一种结合思路：<strong>用 UDP 模拟一个简化版 TCP</strong>——发送一批数据，对方一次性应答告知收到了哪些、缺了哪些，发送方再补发，避免三次握手的开销。</p>
+<h3 id="4-5-IP-与端口的分工"><a href="#4-5-IP-与端口的分工" class="headerlink" title="4.5 IP 与端口的分工"></a>4.5 IP 与端口的分工</h3><ul>
+<li><strong>IP</strong>：负责把数据包从一台主机送到另一台主机（路由器逐跳转发）。</li>
+<li><strong>端口</strong>：由传输层（TCP&#x2F;UDP）负责，把数据交给主机上<strong>具体的那个程序</strong>。</li>
+</ul>
+<hr>
+<h2 id="五、UDP-编程模型与关键函数（10-4）"><a href="#五、UDP-编程模型与关键函数（10-4）" class="headerlink" title="五、UDP 编程模型与关键函数（10.4）"></a>五、UDP 编程模型与关键函数（10.4）</h2><h3 id="5-1-与-TCP-的核心区别"><a href="#5-1-与-TCP-的核心区别" class="headerlink" title="5.1 与 TCP 的核心区别"></a>5.1 与 TCP 的核心区别</h3><table>
+<thead>
+<tr>
+<th>对比项</th>
+<th>TCP</th>
+<th>UDP</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>服务端流程</td>
+<td><code>socket → bind → listen → accept → 收发 → close</code></td>
+<td><code>socket → bind → 收发 → close</code></td>
+</tr>
+<tr>
+<td><code>listen</code> &#x2F; <code>accept</code></td>
+<td>有</td>
+<td><strong>没有</strong></td>
+</tr>
+<tr>
+<td><code>connect</code></td>
+<td>客户端必须调用</td>
+<td><strong>没有</strong></td>
+</tr>
+<tr>
+<td>套接字数量</td>
+<td>每个客户端一个套接字（<code>accept</code> 的返回值）</td>
+<td><strong>服务端、客户端各一个套接字</strong></td>
+</tr>
+<tr>
+<td>目标地址</td>
+<td>连接建立后无需再带</td>
+<td><strong>每次收发都要带地址</strong></td>
+</tr>
+<tr>
+<td>区分客户端</td>
+<td>靠套接字区分</td>
+<td>靠 <code>recvfrom</code> 得到的<strong>来源地址</strong>区分</td>
+</tr>
+</tbody></table>
+<p>UDP 就像邮筒：小区里有一个邮筒就够了，不必家家户户配一个；知道对方地址就能给任意目标寄信。因此<strong>一个 UDP 套接字可以同时向多个主机发送数据</strong>，而 TCP 套接字 <code>connect</code> 成功后不能再去连接另一台服务器。</p>
+<p>UDP 每次发送都必须写目标地址——寄 10 封信，每封都要写地址，不能因为”邮递员跟我熟了”就不写。</p>
+<h3 id="5-2-sendto：发送"><a href="#5-2-sendto：发送" class="headerlink" title="5.2 sendto：发送"></a>5.2 <code>sendto</code>：发送</h3><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">ssize_t</span> <span class="title function_">sendto</span><span class="params">(</span></span><br><span class="line"><span class="params">    <span class="type">int</span>                sockfd,     <span class="comment">/* 套接字 */</span></span></span><br><span class="line"><span class="params">    <span class="type">const</span> <span class="type">void</span>        *buf,        <span class="comment">/* 要发送的数据 */</span></span></span><br><span class="line"><span class="params">    <span class="type">size_t</span>             len,        <span class="comment">/* 数据长度 */</span></span></span><br><span class="line"><span class="params">    <span class="type">int</span>                flags,      <span class="comment">/* 可选标志，一般填 0；不熟悉就不要乱用 */</span></span></span><br><span class="line"><span class="params">    <span class="type">const</span> <span class="keyword">struct</span> sockaddr *to,     <span class="comment">/* 目标地址 */</span></span></span><br><span class="line"><span class="params">    <span class="type">socklen_t</span>          addrlen     <span class="comment">/* 目标地址长度 */</span></span></span><br><span class="line"><span class="params">)</span>;</span><br></pre></td></tr></table></figure>
+
+<h3 id="5-3-recvfrom：接收"><a href="#5-3-recvfrom：接收" class="headerlink" title="5.3 recvfrom：接收"></a>5.3 <code>recvfrom</code>：接收</h3><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">ssize_t</span> <span class="title function_">recvfrom</span><span class="params">(</span></span><br><span class="line"><span class="params">    <span class="type">int</span>                sockfd,     <span class="comment">/* 套接字 */</span></span></span><br><span class="line"><span class="params">    <span class="type">void</span>              *buf,        <span class="comment">/* 接收缓冲区 */</span></span></span><br><span class="line"><span class="params">    <span class="type">size_t</span>             len,        <span class="comment">/* 缓冲区大小 */</span></span></span><br><span class="line"><span class="params">    <span class="type">int</span>                flags,      <span class="comment">/* 可选标志，一般填 0 */</span></span></span><br><span class="line"><span class="params">    <span class="keyword">struct</span> sockaddr   *from,       <span class="comment">/* OUT：发送方地址 */</span></span></span><br><span class="line"><span class="params">    <span class="type">socklen_t</span>         *fromlen     <span class="comment">/* IN/OUT：地址结构长度 */</span></span></span><br><span class="line"><span class="params">)</span>;</span><br></pre></td></tr></table></figure>
+
+<p>返回值是<strong>实际收到的字节数</strong>。缓冲区可以准备 1000 字节，实际只收到 50 字节，返回值就是 50。</p>
+<p><strong>为什么要保存发送方地址？</strong> 因为要据此回复对方。如果不知道是谁发的，多个客户端的数据就全混在一起，无法区分。</p>
+<h3 id="5-4-UDP-与安全"><a href="#5-4-UDP-与安全" class="headerlink" title="5.4 UDP 与安全"></a>5.4 UDP 与安全</h3><ul>
+<li><strong>UDP 是 DDoS（拒绝服务）攻击最主要的形式</strong>。原因：UDP 无法真正”拒收”。即使防火墙能屏蔽，包也必须先到达本机网卡、被硬件接收后防火墙才能生效；而中间的路由器、交换机并不关心、也不知道你要不要这个包，它们只负责转发。</li>
+<li><strong>UDP 的源地址可以伪造</strong>（就像寄信时发件人地址可以乱写），所以 <code>recvfrom</code> 拿到的地址可能是假的，不能完全信任。</li>
+</ul>
+<hr>
+<h2 id="六、UDP-回声服务器（10-5）"><a href="#六、UDP-回声服务器（10-5）" class="headerlink" title="六、UDP 回声服务器（10.5）"></a>六、UDP 回声服务器（10.5）</h2><h3 id="6-1-代码"><a href="#6-1-代码" class="headerlink" title="6.1 代码"></a>6.1 代码</h3><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br><span class="line">59</span><br><span class="line">60</span><br><span class="line">61</span><br><span class="line">62</span><br><span class="line">63</span><br><span class="line">64</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdlib.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;string.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;unistd.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;sys/socket.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;arpa/inet.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="meta">#<span class="keyword">define</span> BUF_SIZE 512</span></span><br><span class="line"></span><br><span class="line"><span class="type">void</span> <span class="title function_">handle_error</span><span class="params">(<span class="type">const</span> <span class="type">char</span> *message)</span>;   <span class="comment">/* 错误处理函数 */</span></span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">int</span> argc, <span class="type">char</span> *argv[])</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="type">int</span>                serv_sock;                       <span class="comment">/* 服务器套接字 */</span></span><br><span class="line">    <span class="type">char</span>               message[BUF_SIZE] = &#123;<span class="number">0</span>&#125;;        <span class="comment">/* 收发缓冲区 */</span></span><br><span class="line">    <span class="type">int</span>                str_len;                         <span class="comment">/* 实际收到的字节数 */</span></span><br><span class="line">    <span class="type">socklen_t</span>          client_addr_len;                <span class="comment">/* 客户端地址长度 */</span></span><br><span class="line">    <span class="class"><span class="keyword">struct</span> <span class="title">sockaddr_in</span> <span class="title">serv_addr</span>;</span>                      <span class="comment">/* 服务器地址（收件人/发件人） */</span></span><br><span class="line">    <span class="class"><span class="keyword">struct</span> <span class="title">sockaddr_in</span> <span class="title">client_addr</span>;</span>                    <span class="comment">/* 客户端地址（发件人/收件人） */</span></span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 2. 参数校验：命令本身 + 端口 = 2 个参数 */</span></span><br><span class="line">    <span class="keyword">if</span> (argc != <span class="number">2</span>) &#123;</span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;Usage: %s &lt;port&gt;\n&quot;</span>, argv[<span class="number">0</span>]);</span><br><span class="line">        <span class="built_in">exit</span>(<span class="number">1</span>);</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 3. 创建套接字：IPv4 协议族 + 报文套接字（SOCK_DGRAM 即 UDP） */</span></span><br><span class="line">    serv_sock = socket(PF_INET, SOCK_DGRAM, <span class="number">0</span>);</span><br><span class="line">    <span class="keyword">if</span> (serv_sock == <span class="number">-1</span>)</span><br><span class="line">        handle_error(<span class="string">&quot;socket() failed&quot;</span>);</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 4. 填写服务器地址 */</span></span><br><span class="line">    <span class="built_in">memset</span>(&amp;serv_addr, <span class="number">0</span>, <span class="keyword">sizeof</span>(serv_addr));</span><br><span class="line">    serv_addr.sin_family      = AF_INET;                 <span class="comment">/* 地址族，与 PF_INET 对应 */</span></span><br><span class="line">    serv_addr.sin_addr.s_addr = htonl(INADDR_ANY);      <span class="comment">/* 监听本机所有网卡 IP */</span></span><br><span class="line">    serv_addr.sin_port        = htons(atoi(argv[<span class="number">1</span>]));   <span class="comment">/* 端口：主机序转网络序，2 字节 */</span></span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 5. 绑定：告诉系统&quot;这个端口归我用了&quot; */</span></span><br><span class="line">    <span class="keyword">if</span> (bind(serv_sock, (<span class="keyword">struct</span> sockaddr *)&amp;serv_addr, <span class="keyword">sizeof</span>(serv_addr)) == <span class="number">-1</span>)</span><br><span class="line">        handle_error(<span class="string">&quot;bind() failed&quot;</span>);</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 6. 收发：收到什么，原样发回去，共处理 10 次 */</span></span><br><span class="line">    client_addr_len = <span class="keyword">sizeof</span>(client_addr);</span><br><span class="line">    <span class="keyword">for</span> (<span class="type">int</span> i = <span class="number">0</span>; i &lt; <span class="number">10</span>; i++) &#123;</span><br><span class="line">        <span class="comment">/* 接收：同时得到发送方（客户端）的地址 */</span></span><br><span class="line">        str_len = recvfrom(serv_sock, message, <span class="keyword">sizeof</span>(message), <span class="number">0</span>,</span><br><span class="line">                           (<span class="keyword">struct</span> sockaddr *)&amp;client_addr, &amp;client_addr_len);</span><br><span class="line"></span><br><span class="line">        <span class="comment">/* 发送：把刚才的&quot;发件人&quot;当作&quot;收件人&quot;原样回发 */</span></span><br><span class="line">        sendto(serv_sock, message, str_len, <span class="number">0</span>,</span><br><span class="line">               (<span class="keyword">struct</span> sockaddr *)&amp;client_addr, client_addr_len);</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 7. 关闭套接字，结束 */</span></span><br><span class="line">    close(serv_sock);</span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="type">void</span> <span class="title function_">handle_error</span><span class="params">(<span class="type">const</span> <span class="type">char</span> *message)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="built_in">fputs</span>(message, <span class="built_in">stderr</span>);   <span class="comment">/* 输出到标准错误 */</span></span><br><span class="line">    fputc(<span class="string">&#x27;\n&#x27;</span>, <span class="built_in">stderr</span>);</span><br><span class="line">    <span class="built_in">exit</span>(<span class="number">1</span>);                 <span class="comment">/* 以错误码退出 */</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h3 id="6-2-九步流程（写代码的逻辑链条）"><a href="#6-2-九步流程（写代码的逻辑链条）" class="headerlink" title="6.2 九步流程（写代码的逻辑链条）"></a>6.2 九步流程（写代码的逻辑链条）</h3><ol>
+<li><strong>变量声明</strong>（记不全没关系，后面用到再补）</li>
+<li><strong>参数校验</strong>：<code>argc != 2</code> 就打印用法并退出</li>
+<li><strong>创建套接字</strong>：<code>socket(PF_INET, SOCK_DGRAM, 0)</code>，并校验返回值是否为 <code>-1</code></li>
+<li><strong>填写地址</strong>：<code>sin_family</code> &#x2F; <code>sin_addr.s_addr</code> &#x2F; <code>sin_port</code></li>
+<li><strong>绑定地址</strong>：<code>bind</code>，并校验返回值</li>
+<li><strong>接收数据</strong>：<code>recvfrom</code>，拿到数据和发送方地址</li>
+<li><strong>发送数据</strong>：<code>sendto</code>，把数据原样发回发送方</li>
+<li><strong>关闭套接字</strong>：<code>close</code></li>
+<li><strong>错误处理函数</strong>：<code>handle_error</code></li>
+</ol>
+<h3 id="6-3-关键细节"><a href="#6-3-关键细节" class="headerlink" title="6.3 关键细节"></a>6.3 关键细节</h3><ul>
+<li><strong><code>AF_INET</code> 与 <code>PF_INET</code> 要对应</strong>：<code>PF_</code> 是协议族（protocol family），用于创建套接字；<code>AF_</code> 是地址族（address family），用于填写地址结构。二者必须呼应，不能乱写。</li>
+<li><strong><code>htonl</code> &#x2F; <code>htons</code></strong>：host to network，把主机字节序转成网络字节序。<code>l</code> 表示 4 字节（long，用于 IP），<code>s</code> 表示 2 字节（short，用于端口）。1 字节的数据不存在字节序问题，不需要转换。</li>
+<li><strong><code>INADDR_ANY</code></strong> 就是 <code>0.0.0.0</code>，表示本机所有网卡的所有 IP。服务器通常有多个网卡、多个 IP，填它就能在所有网卡上监听。</li>
+<li><strong>端口范围</strong>是 0 ～ 65535，不能超过。</li>
+<li><strong>服务器必须 <code>bind</code></strong>：不告诉系统自己在哪个端口工作，数据来了系统就不知道该交给谁。</li>
+<li><strong><code>atoi</code> 返回 <code>int</code>，<code>htons</code> 需要 <code>short</code></strong>，直接转换会有警告，加一次显式强制转换 <code>(short)</code> 即可。</li>
+<li><strong>程序退出前要 <code>close</code></strong>：不主动关闭，系统也会解除绑定，但可能有延迟，最长可达 30 秒（有的机器甚至几分钟），期间同一端口无法重新绑定。</li>
+</ul>
+<hr>
+<h2 id="七、UDP-客户端（10-6）"><a href="#七、UDP-客户端（10-6）" class="headerlink" title="七、UDP 客户端（10.6）"></a>七、UDP 客户端（10.6）</h2><h3 id="7-1-代码"><a href="#7-1-代码" class="headerlink" title="7.1 代码"></a>7.1 代码</h3><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br><span class="line">59</span><br><span class="line">60</span><br><span class="line">61</span><br><span class="line">62</span><br><span class="line">63</span><br><span class="line">64</span><br><span class="line">65</span><br><span class="line">66</span><br><span class="line">67</span><br><span class="line">68</span><br><span class="line">69</span><br><span class="line">70</span><br><span class="line">71</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdlib.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;string.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;unistd.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;sys/socket.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;arpa/inet.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="meta">#<span class="keyword">define</span> BUF_SIZE 512</span></span><br><span class="line"></span><br><span class="line"><span class="type">void</span> <span class="title function_">handle_error</span><span class="params">(<span class="type">const</span> <span class="type">char</span> *message)</span>;</span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">int</span> argc, <span class="type">char</span> *argv[])</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="type">int</span>                sock;                       <span class="comment">/* 客户端套接字 */</span></span><br><span class="line">    <span class="type">char</span>               message[BUF_SIZE] = &#123;<span class="number">0</span>&#125;;    <span class="comment">/* 收发缓冲区 */</span></span><br><span class="line">    <span class="type">int</span>                str_len;                    <span class="comment">/* 实际收到的字节数 */</span></span><br><span class="line">    <span class="type">socklen_t</span>          serv_addr_len;</span><br><span class="line">    <span class="class"><span class="keyword">struct</span> <span class="title">sockaddr_in</span> <span class="title">serv_addr</span>;</span>                 <span class="comment">/* 服务器地址（只需要这一个） */</span></span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 2. 参数校验：命令本身 + IP + 端口 = 3 个参数 */</span></span><br><span class="line">    <span class="keyword">if</span> (argc != <span class="number">3</span>) &#123;</span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;Usage: %s &lt;IP&gt; &lt;port&gt;\n&quot;</span>, argv[<span class="number">0</span>]);</span><br><span class="line">        <span class="built_in">exit</span>(<span class="number">1</span>);</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 3. 创建套接字 */</span></span><br><span class="line">    sock = socket(PF_INET, SOCK_DGRAM, <span class="number">0</span>);</span><br><span class="line">    <span class="keyword">if</span> (sock == <span class="number">-1</span>)</span><br><span class="line">        handle_error(<span class="string">&quot;socket() failed&quot;</span>);</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 4. 填写服务器地址：客户端只填对方的地址，不填自己的 */</span></span><br><span class="line">    <span class="built_in">memset</span>(&amp;serv_addr, <span class="number">0</span>, <span class="keyword">sizeof</span>(serv_addr));</span><br><span class="line">    serv_addr.sin_family      = AF_INET;</span><br><span class="line">    serv_addr.sin_addr.s_addr = inet_addr(argv[<span class="number">1</span>]);   <span class="comment">/* 服务器 IP */</span></span><br><span class="line">    serv_addr.sin_port        = htons((<span class="type">short</span>)atoi(argv[<span class="number">2</span>]));  <span class="comment">/* 服务器端口 */</span></span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 5. 循环收发：没有 connect，直接发消息 */</span></span><br><span class="line">    <span class="keyword">while</span> (<span class="number">1</span>) &#123;</span><br><span class="line">        <span class="comment">/* 提示用户输入 */</span></span><br><span class="line">        <span class="built_in">fputs</span>(<span class="string">&quot;Input message(Q to quit): &quot;</span>, <span class="built_in">stdout</span>);</span><br><span class="line">        fgets(message, <span class="keyword">sizeof</span>(message), <span class="built_in">stdin</span>);</span><br><span class="line"></span><br><span class="line">        <span class="comment">/* 输入 q 或 Q 退出。注意 fgets 会把回车 &#x27;\n&#x27; 一起读进来 */</span></span><br><span class="line">        <span class="keyword">if</span> (!<span class="built_in">strcmp</span>(message, <span class="string">&quot;q\n&quot;</span>) || !<span class="built_in">strcmp</span>(message, <span class="string">&quot;Q\n&quot;</span>))</span><br><span class="line">            <span class="keyword">break</span>;</span><br><span class="line"></span><br><span class="line">        <span class="comment">/* 发送：发送的是字符串实际长度 strlen */</span></span><br><span class="line">        sendto(sock, message, <span class="built_in">strlen</span>(message), <span class="number">0</span>,</span><br><span class="line">               (<span class="keyword">struct</span> sockaddr *)&amp;serv_addr, <span class="keyword">sizeof</span>(serv_addr));</span><br><span class="line"></span><br><span class="line">        <span class="comment">/* 接收前清空缓冲区，避免残留旧数据被当作新数据输出 */</span></span><br><span class="line">        <span class="built_in">memset</span>(message, <span class="number">0</span>, <span class="keyword">sizeof</span>(message));</span><br><span class="line"></span><br><span class="line">        <span class="comment">/* 接收：这里填的是缓冲区容量 sizeof，不是 strlen */</span></span><br><span class="line">        serv_addr_len = <span class="keyword">sizeof</span>(serv_addr);</span><br><span class="line">        str_len = recvfrom(sock, message, <span class="keyword">sizeof</span>(message), <span class="number">0</span>,</span><br><span class="line">                           (<span class="keyword">struct</span> sockaddr *)&amp;serv_addr, &amp;serv_addr_len);</span><br><span class="line"></span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;Message from server: %s&quot;</span>, message);</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    close(sock);</span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="type">void</span> <span class="title function_">handle_error</span><span class="params">(<span class="type">const</span> <span class="type">char</span> *message)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="built_in">fputs</span>(message, <span class="built_in">stderr</span>);</span><br><span class="line">    fputc(<span class="string">&#x27;\n&#x27;</span>, <span class="built_in">stderr</span>);</span><br><span class="line">    <span class="built_in">exit</span>(<span class="number">1</span>);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h3 id="7-2-与服务器代码的差异"><a href="#7-2-与服务器代码的差异" class="headerlink" title="7.2 与服务器代码的差异"></a>7.2 与服务器代码的差异</h3><table>
+<thead>
+<tr>
+<th>对比项</th>
+<th>服务器</th>
+<th>客户端</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>参数个数</td>
+<td>2（命令 + 端口）</td>
+<td>3（命令 + IP + 端口）</td>
+</tr>
+<tr>
+<td>地址</td>
+<td>两个（自己 + 客户端）</td>
+<td>一个（服务器）</td>
+</tr>
+<tr>
+<td><code>bind</code></td>
+<td>必须</td>
+<td><strong>不需要</strong></td>
+</tr>
+<tr>
+<td>循环</td>
+<td>固定 10 次收发</td>
+<td><code>while(1)</code>，直到用户输入 q</td>
+</tr>
+<tr>
+<td>IP 地址</td>
+<td><code>htonl(INADDR_ANY)</code></td>
+<td><code>inet_addr(argv[1])</code></td>
+</tr>
+</tbody></table>
+<h3 id="7-3-易错点"><a href="#7-3-易错点" class="headerlink" title="7.3 易错点"></a>7.3 易错点</h3><ul>
+<li><strong><code>sendto</code> 用 <code>strlen</code>，<code>recvfrom</code> 用 <code>sizeof</code></strong>：发送时是字符串的实际长度；接收时填的是缓冲区能装多少。</li>
+<li><strong><code>sendto</code> 的 <code>flags</code> 填 0</strong>。</li>
+<li><strong>强制转换</strong>：<code>sendto</code> 的地址参数类型是 <code>struct sockaddr *</code>，而实际变量是 <code>struct sockaddr_in</code>，必须强制转换。</li>
+<li><strong>客户端不要把自己的地址填成 <code>INADDR_ANY</code></strong>：那表示连接本机所有网卡，等于自己连自己。本机测试应填 <code>127.0.0.1</code>（回环地址）。</li>
+<li><strong>退出判断必须带 <code>\n</code></strong>：<code>fgets</code> 会把回车读进缓冲区，所以比较的是 <code>&quot;q\n&quot;</code> 而不是 <code>&quot;q&quot;</code>（这是 10.7 联调时实际踩到的 bug）。</li>
+<li><strong>接收前清空缓冲区</strong>：若不清空，即使一个字符都没收到，打印时也会输出上一次残留的内容。</li>
+<li><strong>所有变量用不到的成员都清零</strong>（<code>memset</code>），否则结构体里会带着不确定的默认值，后果不可预知。</li>
+</ul>
+<hr>
+<h2 id="八、客户端与服务端连调（10-7）"><a href="#八、客户端与服务端连调（10-7）" class="headerlink" title="八、客户端与服务端连调（10.7）"></a>八、客户端与服务端连调（10.7）</h2><h3 id="8-1-用-fork-搭建测试程序"><a href="#8-1-用-fork-搭建测试程序" class="headerlink" title="8.1 用 fork 搭建测试程序"></a>8.1 用 <code>fork</code> 搭建测试程序</h3><p>思路：一个程序里同时跑客户端和服务器，用 <code>fork</code> 分成两个进程。</p>
+<ul>
+<li><strong>主进程</strong>跑客户端：客户端有交互输入，放在主进程里便于调试；</li>
+<li><strong>子进程</strong>跑服务器：服务器不需要输入。</li>
+</ul>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdlib.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;sys/wait.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">udp_server</span><span class="params">(<span class="type">int</span> argc, <span class="type">char</span> *argv[])</span>;</span><br><span class="line"><span class="type">int</span> <span class="title function_">udp_client</span><span class="params">(<span class="type">int</span> argc, <span class="type">char</span> *argv[])</span>;</span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="type">pid_t</span> pid = fork();</span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> (pid &gt; <span class="number">0</span>) &#123;</span><br><span class="line">        <span class="comment">/* 主进程：运行客户端，参数为 命令 + IP + 端口 */</span></span><br><span class="line">        <span class="type">char</span> *client_argv[] = &#123;(<span class="type">char</span> *)<span class="string">&quot;udp_client&quot;</span>, (<span class="type">char</span> *)<span class="string">&quot;127.0.0.1&quot;</span>, (<span class="type">char</span> *)<span class="string">&quot;9999&quot;</span>, <span class="literal">NULL</span>&#125;;</span><br><span class="line">        udp_client(<span class="number">3</span>, client_argv);</span><br><span class="line">        wait(<span class="literal">NULL</span>);          <span class="comment">/* 回收子进程，避免僵尸进程 */</span></span><br><span class="line">    &#125; <span class="keyword">else</span> &#123;</span><br><span class="line">        <span class="comment">/* 子进程：运行服务器，参数为 命令 + 端口 */</span></span><br><span class="line">        <span class="type">char</span> *server_argv[] = &#123;(<span class="type">char</span> *)<span class="string">&quot;udp_server&quot;</span>, (<span class="type">char</span> *)<span class="string">&quot;9999&quot;</span>, <span class="literal">NULL</span>&#125;;</span><br><span class="line">        udp_server(<span class="number">2</span>, server_argv);</span><br><span class="line">    &#125;</span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>要点：</p>
+<ul>
+<li><code>fork()</code> 在父进程中返回子进程 PID（<code>&gt; 0</code>），在子进程中返回 <code>0</code>；</li>
+<li>父进程要调用 <code>wait()</code>，否则子进程结束后会变成<strong>僵尸进程</strong>；</li>
+<li>ISO C++ 禁止把字符串常量直接转成 <code>char *</code>，这里加上 <code>(char *)</code> 强制转换即可——因为我们只是传参数，并不会修改它。</li>
+</ul>
+<h3 id="8-2-连调中暴露的三个问题"><a href="#8-2-连调中暴露的三个问题" class="headerlink" title="8.2 连调中暴露的三个问题"></a>8.2 连调中暴露的三个问题</h3><p><strong>问题一：输入 q 无法退出</strong></p>
+<ul>
+<li>现象：按 <code>q</code> 后客户端没有 break。</li>
+<li>排查：断点查看，<code>message</code> 里的内容是 <code>&quot;q\n&quot;</code>（<code>fgets</code> 带回了换行），而代码比较的是 <code>&quot;q&quot;</code>，永远不相等。</li>
+<li>修复：比较 <code>&quot;q\n&quot;</code> 和 <code>&quot;Q\n&quot;</code>。</li>
+</ul>
+<p><strong>问题二：服务器只处理 10 次，客户端卡死</strong></p>
+<ul>
+<li>现象：服务器回显 10 次后关闭套接字，客户端却毫无反应，永远卡住。</li>
+<li>原因：客户端调用 <code>sendto</code> 时 UDP”管发不管收”，只要参数正确就一定发送成功，<strong>它不关心服务器是否还存在</strong>；随后 <code>recvfrom</code> 永远等不到数据，于是一直阻塞。</li>
+<li>启示：UDP 没有连接状态，<strong>对端消失本端无法感知</strong>，实际开发中必须自己处理超时。</li>
+</ul>
+<p><strong>问题三：重启服务器报 <code>bind() failed</code></strong></p>
+<ul>
+<li>原因：之前的连接还处在 <strong>TIME_WAIT</strong> 状态，地址仍被占用。</li>
+<li>解决：<code>SO_REUSEADDR</code>，详见第十节。</li>
+</ul>
+<h3 id="8-3-调试方法论"><a href="#8-3-调试方法论" class="headerlink" title="8.3 调试方法论"></a>8.3 调试方法论</h3><ol>
+<li>发现现象；</li>
+<li>分析代码，定位可能出问题的位置；</li>
+<li>下断点，查看条件判断处的实际取值；</li>
+<li>修复后重新运行验证。</li>
+</ol>
+<p>实际工作中往往没有断点调试的机会，应使用<strong>日志</strong>作为调试工具（后续项目实战课会专门讲）。</p>
+<h3 id="8-4-UDP-的地址是什么时候分配的？"><a href="#8-4-UDP-的地址是什么时候分配的？" class="headerlink" title="8.4 UDP 的地址是什么时候分配的？"></a>8.4 UDP 的地址是什么时候分配的？</h3><table>
+<thead>
+<tr>
+<th>场景</th>
+<th>分配时机</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>TCP 客户端</td>
+<td><code>connect</code> 成功时分配 IP 和端口</td>
+</tr>
+<tr>
+<td>UDP 客户端</td>
+<td><strong>首次调用 <code>sendto</code>（或 <code>recvfrom</code>）时自动分配</strong></td>
+</tr>
+<tr>
+<td>UDP 服务器</td>
+<td>必须显式 <code>bind</code>，否则别人不知道你的 IP 和端口</td>
+</tr>
+</tbody></table>
+<p>细节：</p>
+<ul>
+<li><strong>IP 按目标地址的网段自动选择</strong>：目标是 <code>127.0.0.1</code>（回环）就分配回环 IP；目标是外网地址就分配外网 IP；目标是局域网地址就分配局域网 IP。不是随机分配。</li>
+<li><strong>端口从空闲端口中选取</strong>，优先使用动态&#x2F;私有端口范围（49152 ～ 65535），注册端口（1025 ～ 49151）范围也可能被使用，但较少见。</li>
+<li>分配结果<strong>一直保留到套接字关闭为止</strong>，因此拿到地址后可以继续与其他主机通信。</li>
+<li><code>bind</code> <strong>不区分 TCP 和 UDP</strong>，两者的作用都只是给套接字绑定 IP 和端口。</li>
+</ul>
+<hr>
+<h2 id="九、套接字选项：getsockopt-setsockopt（10-8）"><a href="#九、套接字选项：getsockopt-setsockopt（10-8）" class="headerlink" title="九、套接字选项：getsockopt &#x2F; setsockopt（10.8）"></a>九、套接字选项：getsockopt &#x2F; setsockopt（10.8）</h2><h3 id="9-1-概念"><a href="#9-1-概念" class="headerlink" title="9.1 概念"></a>9.1 概念</h3><p>学完 TCP&#x2F;UDP 并不等于学完网络编程。套接字还有大量<strong>可选项</strong>，用于控制或获取套接字的各种信息。系统成熟后做性能优化时，往往要靠它们——优化得好，稳定性与效率都能大幅提升。</p>
+<p>选项按**协议层（level）**分为三层：</p>
+<table>
+<thead>
+<tr>
+<th>协议层</th>
+<th>含义</th>
+<th>适用范围</th>
+<th>典型选项</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>SOL_SOCKET</code></td>
+<td>套接字通用层（最高层）</td>
+<td>所有套接字都可用</td>
+<td><code>SO_TYPE</code>、<code>SO_SNDBUF</code>、<code>SO_RCVBUF</code>、<code>SO_REUSEADDR</code>、<code>SO_KEEPALIVE</code>、<code>SO_BROADCAST</code>、<code>SO_DONTROUTE</code></td>
+</tr>
+<tr>
+<td><code>IPPROTO_IP</code></td>
+<td>IP 协议层</td>
+<td>TCP、UDP 都可用</td>
+<td>IP 的 TTL 等</td>
+</tr>
+<tr>
+<td><code>IPPROTO_TCP</code></td>
+<td>TCP 协议层</td>
+<td>仅 TCP</td>
+<td><code>TCP_NODELAY</code>、<code>TCP_KEEPALIVE</code>、<code>TCP_MAXSEG</code></td>
+</tr>
+</tbody></table>
+<p>每个选项都标明<strong>能否读取（Get）<strong>与</strong>能否设置（Set）</strong>。例如 <code>SO_TYPE</code> 只能读不能写——套接字类型在创建时就确定了，无法修改。</p>
+<blockquote>
+<p>这张表不需要背。先掌握 <code>getsockopt</code> &#x2F; <code>setsockopt</code> 的用法，再按需查表。</p>
+</blockquote>
+<h3 id="9-2-函数原型"><a href="#9-2-函数原型" class="headerlink" title="9.2 函数原型"></a>9.2 函数原型</h3><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;sys/socket.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="comment">/* 获取选项 */</span></span><br><span class="line"><span class="type">int</span> <span class="title function_">getsockopt</span><span class="params">(<span class="type">int</span>             sockfd,     <span class="comment">/* 套接字 */</span></span></span><br><span class="line"><span class="params">               <span class="type">int</span>             level,      <span class="comment">/* 协议层 */</span></span></span><br><span class="line"><span class="params">               <span class="type">int</span>             optname,    <span class="comment">/* 选项名，必须与 level 配套 */</span></span></span><br><span class="line"><span class="params">               <span class="type">void</span>           *optval,     <span class="comment">/* OUT：存放获取到的值 */</span></span></span><br><span class="line"><span class="params">               <span class="type">socklen_t</span>      *optlen)</span>;    <span class="comment">/* IN/OUT：传入缓冲区大小，返回实际写入大小 */</span></span><br><span class="line"></span><br><span class="line"><span class="comment">/* 设置选项 */</span></span><br><span class="line"><span class="type">int</span> <span class="title function_">setsockopt</span><span class="params">(<span class="type">int</span>             sockfd,</span></span><br><span class="line"><span class="params">               <span class="type">int</span>             level,</span></span><br><span class="line"><span class="params">               <span class="type">int</span>             optname,</span></span><br><span class="line"><span class="params">               <span class="type">const</span> <span class="type">void</span>     *optval,     <span class="comment">/* IN：要设置的值 */</span></span></span><br><span class="line"><span class="params">               <span class="type">socklen_t</span>       optlen)</span>;    <span class="comment">/* IN：值的长度 */</span></span><br></pre></td></tr></table></figure>
+
+<p>两者的区别只在最后一个参数：</p>
+<ul>
+<li><code>getsockopt</code> 的 <code>optlen</code> 是<strong>指针</strong>——调用者传入缓冲区大小，系统回填实际使用了多少（因为事先不知道选项值占几个字节）；</li>
+<li><code>setsockopt</code> 的 <code>optlen</code> 是<strong>数值</strong>——值是调用者给的，长度当然由调用者告诉系统。</li>
+</ul>
+<p><code>level</code> 与 <code>optname</code> 必须配套：协议层是 <code>SOL_SOCKET</code>，就不能填 IP 层的选项名，否则直接出错。</p>
+<h3 id="9-3-示例一：读取套接字类型-SO-TYPE"><a href="#9-3-示例一：读取套接字类型-SO-TYPE" class="headerlink" title="9.3 示例一：读取套接字类型 SO_TYPE"></a>9.3 示例一：读取套接字类型 <code>SO_TYPE</code></h3><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdlib.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;unistd.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;sys/socket.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="type">int</span>        tcp_sock, udp_sock;</span><br><span class="line">    <span class="type">int</span>        opt_val;</span><br><span class="line">    <span class="type">socklen_t</span>  opt_len;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 创建 TCP、UDP 两个套接字 */</span></span><br><span class="line">    tcp_sock = socket(PF_INET, SOCK_STREAM, <span class="number">0</span>);   <span class="comment">/* 流套接字 */</span></span><br><span class="line">    udp_sock = socket(PF_INET, SOCK_DGRAM, <span class="number">0</span>);    <span class="comment">/* 报文套接字 */</span></span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 先打印协议本身定义的值，用于对照 */</span></span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;SOCK_STREAM: %d\n&quot;</span>, SOCK_STREAM);     <span class="comment">/* 输出 1 */</span></span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;SOCK_DGRAM:  %d\n&quot;</span>, SOCK_DGRAM);      <span class="comment">/* 输出 2 */</span></span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 读取 TCP 套接字的类型 */</span></span><br><span class="line">    opt_len = <span class="keyword">sizeof</span>(opt_val);</span><br><span class="line">    getsockopt(tcp_sock, SOL_SOCKET, SO_TYPE, (<span class="type">void</span> *)&amp;opt_val, &amp;opt_len);</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;TCP socket type: %d\n&quot;</span>, opt_val);</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 读取 UDP 套接字的类型 */</span></span><br><span class="line">    opt_val = <span class="number">0</span>;                                  <span class="comment">/* 清零，避免上一次的值干扰 */</span></span><br><span class="line">    opt_len = <span class="keyword">sizeof</span>(opt_val);</span><br><span class="line">    getsockopt(udp_sock, SOL_SOCKET, SO_TYPE, (<span class="type">void</span> *)&amp;opt_val, &amp;opt_len);</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;UDP socket type: %d\n&quot;</span>, opt_val);</span><br><span class="line"></span><br><span class="line">    close(tcp_sock);</span><br><span class="line">    close(udp_sock);</span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>运行结果：TCP 套接字类型为 <code>1</code>，UDP 套接字类型为 <code>2</code>，与 <code>SOCK_STREAM</code>、<code>SOCK_DGRAM</code> 的定义值一致，说明读取正确。</p>
+<h3 id="9-4-示例二：读写发送缓冲区-SO-SNDBUF"><a href="#9-4-示例二：读写发送缓冲区-SO-SNDBUF" class="headerlink" title="9.4 示例二：读写发送缓冲区 SO_SNDBUF"></a>9.4 示例二：读写发送缓冲区 <code>SO_SNDBUF</code></h3><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdlib.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;unistd.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;sys/socket.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="type">int</span>        sock;</span><br><span class="line">    <span class="type">int</span>        buf_size;</span><br><span class="line">    <span class="type">socklen_t</span>  opt_len;</span><br><span class="line"></span><br><span class="line">    sock = socket(PF_INET, SOCK_STREAM, <span class="number">0</span>);</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 1. 读取当前发送缓冲区大小 */</span></span><br><span class="line">    opt_len = <span class="keyword">sizeof</span>(buf_size);</span><br><span class="line">    getsockopt(sock, SOL_SOCKET, SO_SNDBUF, (<span class="type">void</span> *)&amp;buf_size, &amp;opt_len);</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;Send buffer size: %d (%d KB)\n&quot;</span>, buf_size, buf_size / <span class="number">1024</span>);</span><br><span class="line">    <span class="comment">/* 默认输出 524288，即 512 KB */</span></span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 2. 修改发送缓冲区大小 */</span></span><br><span class="line">    buf_size = <span class="number">1024</span> * <span class="number">16</span>;   <span class="comment">/* 改为 16 KB */</span></span><br><span class="line">    setsockopt(sock, SOL_SOCKET, SO_SNDBUF, (<span class="type">void</span> *)&amp;buf_size, <span class="keyword">sizeof</span>(buf_size));</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 3. 再次读取，确认修改是否生效 */</span></span><br><span class="line">    opt_len = <span class="keyword">sizeof</span>(buf_size);</span><br><span class="line">    getsockopt(sock, SOL_SOCKET, SO_SNDBUF, (<span class="type">void</span> *)&amp;buf_size, &amp;opt_len);</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;Send buffer size after set: %d\n&quot;</span>, buf_size);</span><br><span class="line"></span><br><span class="line">    close(sock);</span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>要点：</p>
+<ul>
+<li>默认发送缓冲区是 <strong>524288 字节（512 KB）</strong>，比示例中设置的 16 KB 大得多，所以这个例子实际是把它改小了；实际优化时通常是改大。</li>
+<li>读取缓冲区 <code>SO_RCVBUF</code> 用法完全相同，可自行练习（课后作业）。</li>
+<li>读取之前要把存放值的变量清零，避免上一次的结果干扰判断。</li>
+</ul>
+<hr>
+<h2 id="十、SO-REUSEADDR-与端口重用（10-9）"><a href="#十、SO-REUSEADDR-与端口重用（10-9）" class="headerlink" title="十、SO_REUSEADDR 与端口重用（10.9）"></a>十、SO_REUSEADDR 与端口重用（10.9）</h2><h3 id="10-1-TIME-WAIT-是怎么产生的"><a href="#10-1-TIME-WAIT-是怎么产生的" class="headerlink" title="10.1 TIME_WAIT 是怎么产生的"></a>10.1 TIME_WAIT 是怎么产生的</h3><p>TCP 断开连接时，<strong>主动断开的一方</strong>在发出最后一个 <code>ACK</code> 后会进入 <strong>TIME_WAIT</strong> 状态，并保留该地址一段时间。</p>
+<p>两种典型情况：</p>
+<p><strong>情况一：对端正常配合</strong></p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">A（主动方）                    B（被动方）</span><br><span class="line">    |--- FIN -------------------&gt;|</span><br><span class="line">    |&lt;-- ACK --------------------|</span><br><span class="line">    |&lt;-- FIN --------------------|</span><br><span class="line">    |--- ACK -------------------&gt;|     连接正常结束，B 关闭</span><br></pre></td></tr></table></figure>
+
+<p><strong>情况二：对端进程已经消失</strong></p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">A（主动方）                    B（被动方）</span><br><span class="line">    |--- FIN -------------------&gt;|</span><br><span class="line">    |&lt;-- ACK --------------------|</span><br><span class="line">    |&lt;-- FIN --------------------|     此前 B 的进程已被 Ctrl+C 杀掉</span><br><span class="line">    |--- ACK -------------------&gt;|     B 永远不会再应答</span><br><span class="line">    |</span><br><span class="line">    └── A 停留在 TIME_WAIT，等待一个永远不会到来的确认</span><br></pre></td></tr></table></figure>
+
+<p>等待时长不固定：从几秒到几十秒，<strong>理论上限约 2 小时</strong>。之所以能拖到 2 小时，是因为对方反复重发 <code>FIN</code>，每次都会重新启动等待计时，极端情况下不断顺延（老师说这种极端情况在实际职业生涯中从未遇到，只存在于理论上）。</p>
+<h3 id="10-2-为什么-bind-failed-几乎只出现在服务器"><a href="#10-2-为什么-bind-failed-几乎只出现在服务器" class="headerlink" title="10.2 为什么 bind() failed 几乎只出现在服务器"></a>10.2 为什么 <code>bind() failed</code> 几乎只出现在服务器</h3><table>
+<thead>
+<tr>
+<th>对比项</th>
+<th>服务器</th>
+<th>客户端</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>是否 <code>bind</code></td>
+<td>必须</td>
+<td>不需要（<code>connect</code> 时自动分配）</td>
+</tr>
+<tr>
+<td>端口是否固定</td>
+<td>必须固定，否则客户端找不到</td>
+<td>每次自动分配空闲端口</td>
+</tr>
+<tr>
+<td>遇到 TIME_WAIT 的后果</td>
+<td>端口被占，<code>bind</code> 直接失败</td>
+<td>换一个空闲端口（1025 ～ 65535 之间顺延），几乎碰不到</td>
+</tr>
+</tbody></table>
+<p>注意纠正一个误解：<strong>TIME_WAIT 不是只发生在服务器</strong>，客户端也可能进入该状态；只是客户端靠端口自动分配机制规避掉了，所以看不到 <code>bind() failed</code>。</p>
+<p>服务器的端口为什么必须固定？就像寄快递：楼栋地址相当于 IP，楼层号相当于端口。如果对方今天在 9 楼、明天在 3 楼，快递员就得一层层去敲门，而端口有 65535 个，效率无从谈起。</p>
+<h3 id="10-3-问题的严重性"><a href="#10-3-问题的严重性" class="headerlink" title="10.3 问题的严重性"></a>10.3 问题的严重性</h3><p>服务器一旦因故障重启：</p>
+<ul>
+<li>上一次连接仍在 TIME_WAIT，端口被占用；</li>
+<li><code>bind</code> 失败 → 后续的 <code>listen</code>、<code>accept</code>、<code>connect</code>、<code>read</code>、<code>write</code> 全都执行不到；</li>
+<li>服务器无法启动，宕机时间从十几秒到几分钟，理论上可达 2 小时。</li>
+</ul>
+<p>游戏服务器宕机一分钟损失都可能以万计，所以必须保证服务器能立即重启。</p>
+<h3 id="10-4-解决办法：SO-REUSEADDR"><a href="#10-4-解决办法：SO-REUSEADDR" class="headerlink" title="10.4 解决办法：SO_REUSEADDR"></a>10.4 解决办法：<code>SO_REUSEADDR</code></h3><p>在 <code>bind</code> <strong>之前</strong>设置该选项，处于 TIME_WAIT 状态的地址就可以直接回收再分配。</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdlib.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;string.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;unistd.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;sys/socket.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;arpa/inet.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="meta">#<span class="keyword">define</span> BUF_SIZE 512</span></span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">int</span> argc, <span class="type">char</span> *argv[])</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="type">int</span>                serv_sock;</span><br><span class="line">    <span class="type">int</span>                option;</span><br><span class="line">    <span class="class"><span class="keyword">struct</span> <span class="title">sockaddr_in</span> <span class="title">serv_addr</span>;</span></span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> (argc != <span class="number">2</span>) &#123;</span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;Usage: %s &lt;port&gt;\n&quot;</span>, argv[<span class="number">0</span>]);</span><br><span class="line">        <span class="built_in">exit</span>(<span class="number">1</span>);</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    serv_sock = socket(PF_INET, SOCK_DGRAM, <span class="number">0</span>);</span><br><span class="line">    <span class="keyword">if</span> (serv_sock == <span class="number">-1</span>) &#123;</span><br><span class="line">        <span class="built_in">fputs</span>(<span class="string">&quot;socket() failed&quot;</span>, <span class="built_in">stderr</span>);</span><br><span class="line">        <span class="built_in">exit</span>(<span class="number">1</span>);</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 关键：在 bind 之前开启地址重用 */</span></span><br><span class="line">    option = <span class="number">1</span>;                                                    <span class="comment">/* 非 0 即启用 */</span></span><br><span class="line">    setsockopt(serv_sock, SOL_SOCKET, SO_REUSEADDR, (<span class="type">void</span> *)&amp;option, <span class="keyword">sizeof</span>(option));</span><br><span class="line"></span><br><span class="line">    <span class="built_in">memset</span>(&amp;serv_addr, <span class="number">0</span>, <span class="keyword">sizeof</span>(serv_addr));</span><br><span class="line">    serv_addr.sin_family      = AF_INET;</span><br><span class="line">    serv_addr.sin_addr.s_addr = htonl(INADDR_ANY);</span><br><span class="line">    serv_addr.sin_port        = htons((<span class="type">short</span>)atoi(argv[<span class="number">1</span>]));</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 此时即使上一次连接处于 TIME_WAIT，也能绑定成功 */</span></span><br><span class="line">    <span class="keyword">if</span> (bind(serv_sock, (<span class="keyword">struct</span> sockaddr *)&amp;serv_addr, <span class="keyword">sizeof</span>(serv_addr)) == <span class="number">-1</span>) &#123;</span><br><span class="line">        <span class="built_in">fputs</span>(<span class="string">&quot;bind() failed&quot;</span>, <span class="built_in">stderr</span>);</span><br><span class="line">        <span class="built_in">exit</span>(<span class="number">1</span>);</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* ... 收发逻辑 ... */</span></span><br><span class="line"></span><br><span class="line">    close(serv_sock);</span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong>限制</strong>：<code>SO_REUSEADDR</code> 只对处于 TIME_WAIT（已进入 <code>FIN</code> 阶段）的地址有效。如果该地址正被另一个活跃连接使用，<code>bind</code> 依然会失败。</p>
+<hr>
+<h2 id="十一、速查表与易错点"><a href="#十一、速查表与易错点" class="headerlink" title="十一、速查表与易错点"></a>十一、速查表与易错点</h2><h3 id="11-1-核心函数速查"><a href="#11-1-核心函数速查" class="headerlink" title="11.1 核心函数速查"></a>11.1 核心函数速查</h3><table>
+<thead>
+<tr>
+<th>函数</th>
+<th>作用</th>
+<th>所属协议</th>
+<th>关键点</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>socket(PF_INET, SOCK_STREAM, 0)</code></td>
+<td>创建 TCP 套接字</td>
+<td>TCP</td>
+<td>流式套接字</td>
+</tr>
+<tr>
+<td><code>socket(PF_INET, SOCK_DGRAM, 0)</code></td>
+<td>创建 UDP 套接字</td>
+<td>UDP</td>
+<td>报文套接字</td>
+</tr>
+<tr>
+<td><code>bind</code></td>
+<td>给套接字绑定 IP 和端口</td>
+<td>TCP &#x2F; UDP</td>
+<td>服务器必须调用；不区分协议</td>
+</tr>
+<tr>
+<td><code>listen</code> &#x2F; <code>accept</code></td>
+<td>监听 &#x2F; 接受连接</td>
+<td>仅 TCP</td>
+<td>UDP 没有</td>
+</tr>
+<tr>
+<td><code>connect</code></td>
+<td>发起连接并分配地址</td>
+<td>仅 TCP</td>
+<td>UDP 没有</td>
+</tr>
+<tr>
+<td><code>sendto</code></td>
+<td>发送数据报</td>
+<td>UDP</td>
+<td>每次都要带目标地址</td>
+</tr>
+<tr>
+<td><code>recvfrom</code></td>
+<td>接收数据报并得到发送方地址</td>
+<td>UDP</td>
+<td>返回实际收到的字节数</td>
+</tr>
+<tr>
+<td><code>close</code></td>
+<td>关闭套接字</td>
+<td>通用</td>
+<td>释放绑定</td>
+</tr>
+<tr>
+<td><code>getsockopt</code></td>
+<td>读取套接字选项</td>
+<td>通用</td>
+<td><code>optlen</code> 传指针</td>
+</tr>
+<tr>
+<td><code>setsockopt</code></td>
+<td>设置套接字选项</td>
+<td>通用</td>
+<td><code>optlen</code> 传数值</td>
+</tr>
+<tr>
+<td><code>htonl</code> &#x2F; <code>htons</code></td>
+<td>主机序转网络序</td>
+<td>通用</td>
+<td><code>l</code> &#x3D; 4 字节，<code>s</code> &#x3D; 2 字节</td>
+</tr>
+<tr>
+<td><code>inet_addr</code></td>
+<td>点分十进制 IP 转网络序</td>
+<td>通用</td>
+<td>客户端填服务器 IP 时使用</td>
+</tr>
+</tbody></table>
+<h3 id="11-2-套接字选项速查"><a href="#11-2-套接字选项速查" class="headerlink" title="11.2 套接字选项速查"></a>11.2 套接字选项速查</h3><table>
+<thead>
+<tr>
+<th>选项</th>
+<th>协议层</th>
+<th>可读</th>
+<th>可写</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>SO_TYPE</code></td>
+<td><code>SOL_SOCKET</code></td>
+<td>✅</td>
+<td>❌</td>
+<td>获取套接字类型（<code>SOCK_STREAM</code> &#x3D; 1，<code>SOCK_DGRAM</code> &#x3D; 2）</td>
+</tr>
+<tr>
+<td><code>SO_SNDBUF</code></td>
+<td><code>SOL_SOCKET</code></td>
+<td>✅</td>
+<td>✅</td>
+<td>发送缓冲区大小，默认 512 KB</td>
+</tr>
+<tr>
+<td><code>SO_RCVBUF</code></td>
+<td><code>SOL_SOCKET</code></td>
+<td>✅</td>
+<td>✅</td>
+<td>接收缓冲区大小</td>
+</tr>
+<tr>
+<td><code>SO_REUSEADDR</code></td>
+<td><code>SOL_SOCKET</code></td>
+<td>✅</td>
+<td>✅</td>
+<td>地址重用，解决 TIME_WAIT 导致的 <code>bind</code> 失败</td>
+</tr>
+<tr>
+<td><code>SO_KEEPALIVE</code></td>
+<td><code>SOL_SOCKET</code></td>
+<td>✅</td>
+<td>✅</td>
+<td>保持连接活跃</td>
+</tr>
+<tr>
+<td><code>SO_BROADCAST</code></td>
+<td><code>SOL_SOCKET</code></td>
+<td>✅</td>
+<td>✅</td>
+<td>广播</td>
+</tr>
+<tr>
+<td><code>TCP_NODELAY</code></td>
+<td><code>IPPROTO_TCP</code></td>
+<td>✅</td>
+<td>✅</td>
+<td>关闭 Nagle 算法</td>
+</tr>
+<tr>
+<td><code>TCP_MAXSEG</code></td>
+<td><code>IPPROTO_TCP</code></td>
+<td>✅</td>
+<td>✅</td>
+<td>最大报文段长度</td>
+</tr>
+</tbody></table>
+<h3 id="11-3-易错点清单"><a href="#11-3-易错点清单" class="headerlink" title="11.3 易错点清单"></a>11.3 易错点清单</h3><ol>
+<li><strong><code>AF_</code> 与 <code>PF_</code> 混用</strong>：创建套接字用 <code>PF_INET</code>（协议族），填地址用 <code>AF_INET</code>（地址族），二者必须对应。</li>
+<li><strong>UDP 客户端忘记带地址</strong>：UDP 无连接，每次 <code>sendto</code> 都必须写目标地址。</li>
+<li><strong><code>recvfrom</code> 忘记保存发送方地址</strong>：否则无法区分多个客户端，也无法回信。</li>
+<li><strong><code>strlen</code> 与 <code>sizeof</code> 用反</strong>：发送用 <code>strlen</code>，接收用 <code>sizeof</code>。</li>
+<li><strong><code>fgets</code> 的 <code>q\n</code> 陷阱</strong>：退出判断必须比较 <code>&quot;q\n&quot;</code>，否则永远退不出来。</li>
+<li><strong>接收前不清空缓冲区</strong>：会把上一次的残留数据当作新数据输出。</li>
+<li><strong>结构体不做 <code>memset</code> 清零</strong>：未使用的字段会带着不确定的默认值。</li>
+<li><strong><code>SO_REUSEADDR</code> 写在 <code>bind</code> 之后</strong>：必须在 <code>bind</code> 之前设置才生效。</li>
+<li><strong>断开连接放在主逻辑线程</strong>：大量客户端下线时会严重拖慢服务器，应交给独立线程处理。</li>
+<li><strong><code>sendto</code> 的 <code>flags</code> 乱填</strong>：没有特殊需求一律填 <code>0</code>。</li>
+<li><strong>编译警告不处理</strong>：警告太多会把真正的错误淹没，发现警告要逐条确认并修复。</li>
+</ol>
+<h3 id="11-4-学习方法（老师反复强调）"><a href="#11-4-学习方法（老师反复强调）" class="headerlink" title="11.4 学习方法（老师反复强调）"></a>11.4 学习方法（老师反复强调）</h3><ul>
+<li>代码<strong>不是背下来的</strong>，而是顺着逻辑链条推出来的：变量声明 → 参数校验 → 创建套接字 → 填地址 → 绑定 → 收发 → 关闭。</li>
+<li>记不住的只是细节，查一下即可；<strong>流程思路必须清晰</strong>。</li>
+<li>编程像游泳：理论学完要下水，呛两口水自然就会了；只站在岸上背知识，不动手永远是空的。</li>
+<li>以动手为主，反复写、反复试，在过程中形成感觉。</li>
+</ul>
+</div><div class="article_tags"><span> <i class="yufont icon-tag"></i> 标签: </span></div></article><div class="article-copyright"><p>标题: <a href="/2026/08/27/11.TCP%E5%86%85%E9%83%A8%E5%92%8CUDP%E7%BC%96%E7%A8%8B/">TCP内部原理和UDP编程</a></p><p> 链接: <a href="/2026/08/27/11.TCP%E5%86%85%E9%83%A8%E5%92%8CUDP%E7%BC%96%E7%A8%8B/">http://example.com/2026/08/27/11.TCP%E5%86%85%E9%83%A8%E5%92%8CUDP%E7%BC%96%E7%A8%8B/</a></p><p> 版权声明: 若无特殊标注皆为 FY 原创版权, 转载请以链接形式注明作者及原始出处</p><p>最后编辑时间: 2026-12-11</p></div><div class="page_turning"><a class="page_up" href="javascript:;"
+  style="background-image:url(/assets/images/random/17.jpg)">
+  <div class="inner"><span>上一篇:</span>
+    <p>已经没有上一篇了</p>
+  </div>
+</a>
+<a class="page_down" href="/2026/08/27/C++%E5%9F%BA%E7%A1%80%E5%AD%A6%E4%B9%A0/"
+style="background-image:url(/assets/images/random/11.jpg)">
+<div class="inner"><span>下一篇:</span>
+  <p>C++</p>
+</div>
+</a>
+</div></div></div><div class="article_sidebar left"><div class="author_sidebar sidebar_container"><div class="author_info"><div class="avatar"><img class="yu13_img_rotate" src="/assets/imgs/avatar.png" alt=""/></div><div class="author_name"><h3><a href="/about">FY</a></h3><p>不断学习，不断提升！</p></div></div><div class="author_data"><ul><li> <div> <span>7</span><p>文章</p></div></li><li> <div> <span>0</span><p>分类</p></div></li><li> <div> <span>0</span><p>标签</p></div></li></ul></div></div><div class="catalogue sidebar_container"><h3 class="sidebar_title"><i class="yufont icon-feiji"></i>目录</h3><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#Linux-%E7%BD%91%E7%BB%9C%E7%BC%96%E7%A8%8B%E5%9F%BA%E7%A1%80%EF%BC%9ATCP-%E5%8E%9F%E7%90%86%E3%80%81UDP-%E7%BC%96%E7%A8%8B%E4%B8%8E%E5%A5%97%E6%8E%A5%E5%AD%97%E9%80%89%E9%A1%B9"><span class="toc-number">1.</span> <span class="toc-text">Linux 网络编程基础：TCP 原理、UDP 编程与套接字选项</span></a><ol class="toc-child"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%9B%AE%E5%BD%95"><span class="toc-number">1.1.</span> <span class="toc-text">目录</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81TCP-%E9%80%9A%E4%BF%A1%E7%9A%84%E4%B8%89%E4%B8%AA%E6%AD%A5%E9%AA%A4"><span class="toc-number">1.2.</span> <span class="toc-text">一、TCP 通信的三个步骤</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81%E4%B8%89%E6%AC%A1%E6%8F%A1%E6%89%8B%EF%BC%8810-1%EF%BC%89"><span class="toc-number">1.3.</span> <span class="toc-text">二、三次握手（10.1）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#2-1-%E6%B5%81%E7%A8%8B"><span class="toc-number">1.3.1.</span> <span class="toc-text">2.1 流程</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-2-seq-%E4%B8%8E-ack-%E7%9A%84%E5%85%B3%E7%B3%BB"><span class="toc-number">1.3.2.</span> <span class="toc-text">2.2 seq 与 ack 的关系</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-3-SYN-%E4%B8%8E%E2%80%9D%E5%90%8C%E6%AD%A5%E2%80%9D"><span class="toc-number">1.3.3.</span> <span class="toc-text">2.3 SYN 与”同步”</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-4-%E7%94%9F%E6%B4%BB%E5%8C%96%E7%90%86%E8%A7%A3%EF%BC%88%E8%80%81%E5%B8%88%E7%9A%84%E6%AF%94%E5%96%BB%EF%BC%89"><span class="toc-number">1.3.4.</span> <span class="toc-text">2.4 生活化理解（老师的比喻）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-5-SYN-Flood%EF%BC%9A%E5%88%A9%E7%94%A8%E4%B8%89%E6%AC%A1%E6%8F%A1%E6%89%8B%E7%BC%BA%E9%99%B7%E7%9A%84%E6%94%BB%E5%87%BB"><span class="toc-number">1.3.5.</span> <span class="toc-text">2.5 SYN Flood：利用三次握手缺陷的攻击</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81%E5%9B%9B%E6%AC%A1%E6%8C%A5%E6%89%8B%E4%B8%8E-TIME-WAIT%EF%BC%8810-2%EF%BC%89"><span class="toc-number">1.4.</span> <span class="toc-text">三、四次挥手与 TIME_WAIT（10.2）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#3-1-%E6%B5%81%E7%A8%8B"><span class="toc-number">1.4.1.</span> <span class="toc-text">3.1 流程</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-2-%E4%B8%BA%E4%BB%80%E4%B9%88%E6%96%AD%E5%BC%80%E8%BF%9E%E6%8E%A5%E2%80%9D%E5%BE%88%E8%80%97%E6%97%B6%E2%80%9D"><span class="toc-number">1.4.2.</span> <span class="toc-text">3.2 为什么断开连接”很耗时”</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-3-%E5%AF%B9%E6%9C%8D%E5%8A%A1%E5%99%A8%E8%AE%BE%E8%AE%A1%E7%9A%84%E5%90%AF%E7%A4%BA"><span class="toc-number">1.4.3.</span> <span class="toc-text">3.3 对服务器设计的启示</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81UDP-%E7%9A%84%E5%9F%BA%E6%9C%AC%E5%8E%9F%E7%90%86%EF%BC%8810-3%EF%BC%89"><span class="toc-number">1.5.</span> <span class="toc-text">四、UDP 的基本原理（10.3）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#4-1-%E6%AF%94%E5%96%BB%EF%BC%9A%E5%86%99%E4%BF%A1"><span class="toc-number">1.5.1.</span> <span class="toc-text">4.1 比喻：写信</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-2-UDP-%E7%9A%84%E7%89%B9%E7%82%B9"><span class="toc-number">1.5.2.</span> <span class="toc-text">4.2 UDP 的特点</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-3-TCP-%E4%B8%8E-UDP-%E7%9A%84%E5%8F%96%E8%88%8D"><span class="toc-number">1.5.3.</span> <span class="toc-text">4.3 TCP 与 UDP 的取舍</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-4-%E4%BA%8C%E8%80%85%E7%BB%93%E5%90%88%E4%BD%BF%E7%94%A8"><span class="toc-number">1.5.4.</span> <span class="toc-text">4.4 二者结合使用</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-5-IP-%E4%B8%8E%E7%AB%AF%E5%8F%A3%E7%9A%84%E5%88%86%E5%B7%A5"><span class="toc-number">1.5.5.</span> <span class="toc-text">4.5 IP 与端口的分工</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81UDP-%E7%BC%96%E7%A8%8B%E6%A8%A1%E5%9E%8B%E4%B8%8E%E5%85%B3%E9%94%AE%E5%87%BD%E6%95%B0%EF%BC%8810-4%EF%BC%89"><span class="toc-number">1.6.</span> <span class="toc-text">五、UDP 编程模型与关键函数（10.4）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#5-1-%E4%B8%8E-TCP-%E7%9A%84%E6%A0%B8%E5%BF%83%E5%8C%BA%E5%88%AB"><span class="toc-number">1.6.1.</span> <span class="toc-text">5.1 与 TCP 的核心区别</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-2-sendto%EF%BC%9A%E5%8F%91%E9%80%81"><span class="toc-number">1.6.2.</span> <span class="toc-text">5.2 sendto：发送</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-3-recvfrom%EF%BC%9A%E6%8E%A5%E6%94%B6"><span class="toc-number">1.6.3.</span> <span class="toc-text">5.3 recvfrom：接收</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-4-UDP-%E4%B8%8E%E5%AE%89%E5%85%A8"><span class="toc-number">1.6.4.</span> <span class="toc-text">5.4 UDP 与安全</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81UDP-%E5%9B%9E%E5%A3%B0%E6%9C%8D%E5%8A%A1%E5%99%A8%EF%BC%8810-5%EF%BC%89"><span class="toc-number">1.7.</span> <span class="toc-text">六、UDP 回声服务器（10.5）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#6-1-%E4%BB%A3%E7%A0%81"><span class="toc-number">1.7.1.</span> <span class="toc-text">6.1 代码</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#6-2-%E4%B9%9D%E6%AD%A5%E6%B5%81%E7%A8%8B%EF%BC%88%E5%86%99%E4%BB%A3%E7%A0%81%E7%9A%84%E9%80%BB%E8%BE%91%E9%93%BE%E6%9D%A1%EF%BC%89"><span class="toc-number">1.7.2.</span> <span class="toc-text">6.2 九步流程（写代码的逻辑链条）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#6-3-%E5%85%B3%E9%94%AE%E7%BB%86%E8%8A%82"><span class="toc-number">1.7.3.</span> <span class="toc-text">6.3 关键细节</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%83%E3%80%81UDP-%E5%AE%A2%E6%88%B7%E7%AB%AF%EF%BC%8810-6%EF%BC%89"><span class="toc-number">1.8.</span> <span class="toc-text">七、UDP 客户端（10.6）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#7-1-%E4%BB%A3%E7%A0%81"><span class="toc-number">1.8.1.</span> <span class="toc-text">7.1 代码</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-2-%E4%B8%8E%E6%9C%8D%E5%8A%A1%E5%99%A8%E4%BB%A3%E7%A0%81%E7%9A%84%E5%B7%AE%E5%BC%82"><span class="toc-number">1.8.2.</span> <span class="toc-text">7.2 与服务器代码的差异</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-3-%E6%98%93%E9%94%99%E7%82%B9"><span class="toc-number">1.8.3.</span> <span class="toc-text">7.3 易错点</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AB%E3%80%81%E5%AE%A2%E6%88%B7%E7%AB%AF%E4%B8%8E%E6%9C%8D%E5%8A%A1%E7%AB%AF%E8%BF%9E%E8%B0%83%EF%BC%8810-7%EF%BC%89"><span class="toc-number">1.9.</span> <span class="toc-text">八、客户端与服务端连调（10.7）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#8-1-%E7%94%A8-fork-%E6%90%AD%E5%BB%BA%E6%B5%8B%E8%AF%95%E7%A8%8B%E5%BA%8F"><span class="toc-number">1.9.1.</span> <span class="toc-text">8.1 用 fork 搭建测试程序</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#8-2-%E8%BF%9E%E8%B0%83%E4%B8%AD%E6%9A%B4%E9%9C%B2%E7%9A%84%E4%B8%89%E4%B8%AA%E9%97%AE%E9%A2%98"><span class="toc-number">1.9.2.</span> <span class="toc-text">8.2 连调中暴露的三个问题</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#8-3-%E8%B0%83%E8%AF%95%E6%96%B9%E6%B3%95%E8%AE%BA"><span class="toc-number">1.9.3.</span> <span class="toc-text">8.3 调试方法论</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#8-4-UDP-%E7%9A%84%E5%9C%B0%E5%9D%80%E6%98%AF%E4%BB%80%E4%B9%88%E6%97%B6%E5%80%99%E5%88%86%E9%85%8D%E7%9A%84%EF%BC%9F"><span class="toc-number">1.9.4.</span> <span class="toc-text">8.4 UDP 的地址是什么时候分配的？</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B9%9D%E3%80%81%E5%A5%97%E6%8E%A5%E5%AD%97%E9%80%89%E9%A1%B9%EF%BC%9Agetsockopt-setsockopt%EF%BC%8810-8%EF%BC%89"><span class="toc-number">1.10.</span> <span class="toc-text">九、套接字选项：getsockopt &#x2F; setsockopt（10.8）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#9-1-%E6%A6%82%E5%BF%B5"><span class="toc-number">1.10.1.</span> <span class="toc-text">9.1 概念</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#9-2-%E5%87%BD%E6%95%B0%E5%8E%9F%E5%9E%8B"><span class="toc-number">1.10.2.</span> <span class="toc-text">9.2 函数原型</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#9-3-%E7%A4%BA%E4%BE%8B%E4%B8%80%EF%BC%9A%E8%AF%BB%E5%8F%96%E5%A5%97%E6%8E%A5%E5%AD%97%E7%B1%BB%E5%9E%8B-SO-TYPE"><span class="toc-number">1.10.3.</span> <span class="toc-text">9.3 示例一：读取套接字类型 SO_TYPE</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#9-4-%E7%A4%BA%E4%BE%8B%E4%BA%8C%EF%BC%9A%E8%AF%BB%E5%86%99%E5%8F%91%E9%80%81%E7%BC%93%E5%86%B2%E5%8C%BA-SO-SNDBUF"><span class="toc-number">1.10.4.</span> <span class="toc-text">9.4 示例二：读写发送缓冲区 SO_SNDBUF</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E3%80%81SO-REUSEADDR-%E4%B8%8E%E7%AB%AF%E5%8F%A3%E9%87%8D%E7%94%A8%EF%BC%8810-9%EF%BC%89"><span class="toc-number">1.11.</span> <span class="toc-text">十、SO_REUSEADDR 与端口重用（10.9）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#10-1-TIME-WAIT-%E6%98%AF%E6%80%8E%E4%B9%88%E4%BA%A7%E7%94%9F%E7%9A%84"><span class="toc-number">1.11.1.</span> <span class="toc-text">10.1 TIME_WAIT 是怎么产生的</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#10-2-%E4%B8%BA%E4%BB%80%E4%B9%88-bind-failed-%E5%87%A0%E4%B9%8E%E5%8F%AA%E5%87%BA%E7%8E%B0%E5%9C%A8%E6%9C%8D%E5%8A%A1%E5%99%A8"><span class="toc-number">1.11.2.</span> <span class="toc-text">10.2 为什么 bind() failed 几乎只出现在服务器</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#10-3-%E9%97%AE%E9%A2%98%E7%9A%84%E4%B8%A5%E9%87%8D%E6%80%A7"><span class="toc-number">1.11.3.</span> <span class="toc-text">10.3 问题的严重性</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#10-4-%E8%A7%A3%E5%86%B3%E5%8A%9E%E6%B3%95%EF%BC%9ASO-REUSEADDR"><span class="toc-number">1.11.4.</span> <span class="toc-text">10.4 解决办法：SO_REUSEADDR</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E4%B8%80%E3%80%81%E9%80%9F%E6%9F%A5%E8%A1%A8%E4%B8%8E%E6%98%93%E9%94%99%E7%82%B9"><span class="toc-number">1.12.</span> <span class="toc-text">十一、速查表与易错点</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#11-1-%E6%A0%B8%E5%BF%83%E5%87%BD%E6%95%B0%E9%80%9F%E6%9F%A5"><span class="toc-number">1.12.1.</span> <span class="toc-text">11.1 核心函数速查</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#11-2-%E5%A5%97%E6%8E%A5%E5%AD%97%E9%80%89%E9%A1%B9%E9%80%9F%E6%9F%A5"><span class="toc-number">1.12.2.</span> <span class="toc-text">11.2 套接字选项速查</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#11-3-%E6%98%93%E9%94%99%E7%82%B9%E6%B8%85%E5%8D%95"><span class="toc-number">1.12.3.</span> <span class="toc-text">11.3 易错点清单</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#11-4-%E5%AD%A6%E4%B9%A0%E6%96%B9%E6%B3%95%EF%BC%88%E8%80%81%E5%B8%88%E5%8F%8D%E5%A4%8D%E5%BC%BA%E8%B0%83%EF%BC%89"><span class="toc-number">1.12.4.</span> <span class="toc-text">11.4 学习方法（老师反复强调）</span></a></li></ol></li></ol></li></ol></div><div class="sidebar_tags sidebar_container"><h3 class="sidebar_title"><i class="yufont icon-24gl-folderOpen"></i>分类</h3><div class="archive_lists"><ul class="category-list"></ul></div></div><div class="sidebar_tags sidebar_container"><h3 class="sidebar_title"><i class="yufont icon-tag"></i>标签</h3></div></div></div><footer class="footer"> <div class="footer_bottom"><div class="footer_box"><div class="copy"><span>主题</span><a target="_blank" rel="noopener" href="https://hexo.io/zh-cn">Hexo</a><span>模板</span><a href="/">Hexo</a></div><div class="copy"><span>© 2022<a href="/">Hexo</a>鲁ICP备2022003990号</span></div></div></div></footer><script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.1/jquery.min.js"> </script><script src="/assets/lib/prettify/prettify.js"> </script><script src="/assets/lib/fancybox/fancybox.js"> </script><script src="/assets/js/app.js"> </script></div></body></html>
