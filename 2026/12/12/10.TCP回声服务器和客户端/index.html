@@ -1,0 +1,532 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"><link rel="shortcut icon" href="/assets/imgs/favicon.ico" type="image/x-icon"><title>TCP内部原理和UDP编程 | Hexo</title><meta name="keywords" content=""><link rel="stylesheet" href="https://fastly.jsdelivr.net/npm/@fortawesome/fontawesome-free@latest/css/all.min.css"><link rel="stylesheet" href="https://at.alicdn.com/t/c/font_3435803_wadmwlqwhps.css"><link rel="stylesheet" href="/style/index.css"><link rel="stylesheet" href="/assets/lib/prettify/prettify.css"><link rel="stylesheet" href="/assets/lib/fancybox/fancybox.css"><meta name="generator" content="Hexo 8.1.2"></head><body><div id="app"><header class="header yu13_p_30" id="header"><div class="header_left"><h1 class="yu13_logo"><a id="logo" href="/">Hexo</a></h1></div><div class="header_right"><div class="header_search yu13_cursor yu13_hover" id="search"><i class="yufont icon-sousuo"></i></div><div class="line yu13_p_10"></div><nav class="header_nav"><ul class="nav"><li class="menu_nav"><a href="/"><i class="fas"></i><span> 首页</span></a></li><li class="menu_nav"><a href="/archives"><i class="fas"></i><span> 归档</span></a></li><li class="menu_nav"><a href="/categorys"><i class="fas"></i><span> 分类</span></a></li><li class="menu_nav"><a href="/tags"><i class="fas"></i><span> 标签</span></a></li><li class="menu_nav"><a href="/links"><i class="fas"></i><span> 友情链接</span></a></li></ul></nav></div></header><div class="article_topbg" style="background-image: url('/assets/imgs/top_bg.jpg')"><div class="topbg_container"><h1 class="title">TCP内部原理和UDP编程</h1><div class="info"><div class="article_meta"><div class="left"><span class="avatar"><img class="yu13_img_rotate" src="/assets/imgs/avatar.png" alt=""/><a href="/about">FY</a></span><span><i class="yufont icon-yingyong"></i><span>暂无分类</span></span><span><i class="yufont icon-rili"></i>2026-12-12</span></div></div></div></div></div><div class="container log_container clearfix"><div class="article_content left"> <div class="article_main"><article class="content"><div class="content_text article_text"> <h1 id="第-11-章：TCP-编程入门-——-从第一个服务器到”云计算”"><a href="#第-11-章：TCP-编程入门-——-从第一个服务器到”云计算”" class="headerlink" title="第 11 章：TCP 编程入门 —— 从第一个服务器到”云计算”"></a>第 11 章：TCP 编程入门 —— 从第一个服务器到”云计算”</h1><blockquote>
+<p>整理自第 11.1 ～ 11.10 课（讲师：冯老师）。<br>代码按老师课堂讲解的思路还原，并修正了转写中的同音错字（”套节制”→”套接字”、”协议站”→”协议栈”、”紫禁城”→”子进程”等）。<br>老师反复强调的一句话：<strong>这些底层原理不是用来背的，它们决定了你以后的服务器为什么必须那样设计。</strong></p>
+</blockquote>
+<hr>
+<h2 id="目录"><a href="#目录" class="headerlink" title="目录"></a>目录</h2><ul>
+<li><a href="#%E4%B8%80%E5%85%88%E6%90%9E%E6%87%82-tcpip-%E5%8D%8F%E8%AE%AE%E6%A0%88111">一、先搞懂 TCP&#x2F;IP 协议栈（11.1）</a></li>
+<li><a href="#%E4%BA%8C%E7%AC%AC%E4%B8%80%E4%B8%AA-tcp-%E6%9C%8D%E5%8A%A1%E5%99%A8112">二、第一个 TCP 服务器（11.2）</a></li>
+<li><a href="#%E4%B8%89connect-%E5%87%BD%E6%95%B0%E4%B8%8E%E5%AE%A2%E6%88%B7%E7%AB%AF%E7%9A%84%E5%9C%B0%E5%9D%80113">三、connect 函数与客户端的地址（11.3）</a></li>
+<li><a href="#%E5%9B%9B%E7%AC%AC%E4%B8%80%E4%B8%AA-tcp-%E5%AE%A2%E6%88%B7%E7%AB%AF--fork-%E8%81%94%E8%B0%83114">四、第一个 TCP 客户端 + fork 联调（11.4）</a></li>
+<li><a href="#%E4%BA%94%E8%BF%AD%E4%BB%A3%E6%9C%8D%E5%8A%A1%E5%99%A8%E4%B8%80%E6%AC%A1%E6%9C%8D%E5%8A%A1%E5%A4%9A%E4%B8%AA%E5%AE%A2%E6%88%B7%E7%AB%AF115">五、迭代服务器：一次服务多个客户端（11.5）</a></li>
+<li><a href="#%E5%85%AD%E5%9B%9E%E5%A3%B0%E6%9C%8D%E5%8A%A1%E5%99%A8%E5%8A%A0%E4%B8%8A%E4%BA%A4%E4%BA%92116">六、回声服务器：加上交互（11.6）</a></li>
+<li><a href="#%E4%B8%83%E4%B8%80%E4%B8%AA%E5%AD%97%E8%8A%82%E9%83%BD%E4%B8%8D%E8%83%BD%E5%B0%91%E5%BE%AA%E7%8E%AF%E6%94%B6%E5%8F%91117">七、一个字节都不能少：循环收发（11.7）</a></li>
+<li><a href="#%E5%85%AB%E8%87%AA%E5%B7%B1%E8%AE%BE%E8%AE%A1%E6%95%B0%E6%8D%AE%E5%8C%85%E4%BA%91%E7%AB%AF%E8%AE%A1%E7%AE%97%E5%99%A8118119">八、自己设计数据包：云端计算器（11.8、11.9）</a></li>
+<li><a href="#%E4%B9%9Dtcp-%E6%B2%A1%E6%9C%89%E8%BE%B9%E7%95%8C%E4%B8%8E-io-%E7%BC%93%E5%86%B21110">九、TCP 没有边界与 IO 缓冲（11.10）</a></li>
+<li><a href="#%E5%8D%81%E9%80%9F%E6%9F%A5%E8%A1%A8%E4%B8%8E%E6%98%93%E9%94%99%E7%82%B9">十、速查表与易错点</a></li>
+</ul>
+<hr>
+<h2 id="一、先搞懂-TCP-IP-协议栈（11-1）"><a href="#一、先搞懂-TCP-IP-协议栈（11-1）" class="headerlink" title="一、先搞懂 TCP&#x2F;IP 协议栈（11.1）"></a>一、先搞懂 TCP&#x2F;IP 协议栈（11.1）</h2><h3 id="1-1-为什么学-C-要懂底层"><a href="#1-1-为什么学-C-要懂底层" class="headerlink" title="1.1 为什么学 C++ 要懂底层"></a>1.1 为什么学 C++ 要懂底层</h3><p>用 Python、Java 也能写网络程序，但那是”调包侠”式的用法：拿来就能用，却不知道数据到底怎么传的。学 C&#x2F;C++ 的意义就在于<strong>看懂底层怎么运转</strong>——否则代码写得再溜，别人一问”数据是怎么送过去的”就答不上来。</p>
+<h3 id="1-2-TCP-与-UDP-是什么关系"><a href="#1-2-TCP-与-UDP-是什么关系" class="headerlink" title="1.2 TCP 与 UDP 是什么关系"></a>1.2 TCP 与 UDP 是什么关系</h3><ul>
+<li><strong>TCP&#x2F;IP</strong> 不是单个协议，而是一整套协议，名字取自其中最具代表性的两个：<strong>TCP</strong> 和 <strong>IP</strong>。</li>
+<li><strong>UDP</strong> 是这套协议里”顺手送”的简化版：没有应答、不管顺序、不管丢包，只管发。</li>
+<li><strong>TCP</strong>（Transmission Control Protocol，传输控制协议）比 UDP 复杂得多：<strong>有问有答、有确认、可靠、可控、可见</strong>。发出去要知道对方收到没有，没收到就重发。</li>
+</ul>
+<h3 id="1-3-“流”是什么意思"><a href="#1-3-“流”是什么意思" class="headerlink" title="1.3 “流”是什么意思"></a>1.3 “流”是什么意思</h3><p>TCP 是面向连接的、基于<strong>流</strong>的套接字。流就像水管里的水：</p>
+<ul>
+<li>一头进，一头出；</li>
+<li>先进去的先出来，后进去的后出来；</li>
+<li>顺序不会乱。</li>
+</ul>
+<h3 id="1-4-四层协议栈"><a href="#1-4-四层协议栈" class="headerlink" title="1.4 四层协议栈"></a>1.4 四层协议栈</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line">┌─────────────────────────────────────────────┐</span><br><span class="line">│  ④ 应用层        ← 你写的代码在这里            │</span><br><span class="line">├─────────────────────────────────────────────┤</span><br><span class="line">│  ③ 传输层：TCP / UDP   ← 保证数据完整送达     │</span><br><span class="line">├─────────────────────────────────────────────┤</span><br><span class="line">│  ② IP 层               ← 负责寻址和选路       │</span><br><span class="line">├─────────────────────────────────────────────┤</span><br><span class="line">│  ① 链路层：网线、路由器、交换机、WiFi           │</span><br><span class="line">└─────────────────────────────────────────────┘</span><br></pre></td></tr></table></figure>
+
+<table>
+<thead>
+<tr>
+<th>层</th>
+<th>干什么</th>
+<th>类比</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>链路层</strong></td>
+<td>物理连接的标准化，WiFi、网线、交换机</td>
+<td>公路本身</td>
+</tr>
+<tr>
+<td><strong>IP 层</strong></td>
+<td>地址从哪来、到哪去；在众多路由器之间<strong>动态选路</strong></td>
+<td>导航规划路线</td>
+</tr>
+<tr>
+<td><strong>传输层（TCP&#x2F;UDP）</strong></td>
+<td>以 IP 层提供的路线为基础，真正完成数据传输并做控制</td>
+<td>快递员确认签收</td>
+</tr>
+<tr>
+<td><strong>应用层</strong></td>
+<td>你的游戏、App、网站</td>
+<td>收件人拆包裹</td>
+</tr>
+</tbody></table>
+<p><strong>IP 层的两个重要特点：</strong></p>
+<ol>
+<li><strong>选路是动态的。</strong> 每个路由器负载不同，同一个包每次走的路线都可能不一样，所以<strong>后发的包可能先到</strong>。</li>
+<li><strong>IP 层不可靠。</strong> 路由器忙不过来、内存溢出时，包会被悄悄丢掉，而它没法通知上一跳。出了错会换一条路，但丢了就是丢了。</li>
+</ol>
+<p>所以必须由更上层的 <strong>TCP</strong> 来补：给包编号、收到要应答、没收到就重发。</p>
+<p><strong>前三层都是自动处理的</strong>：你只要把数据交给套接字，底层全部自动完成。这样程序员才能从这些”脏活累活”里解放出来，专心在应用层做游戏、视频、App。</p>
+<hr>
+<h2 id="二、第一个-TCP-服务器（11-2）"><a href="#二、第一个-TCP-服务器（11-2）" class="headerlink" title="二、第一个 TCP 服务器（11.2）"></a>二、第一个 TCP 服务器（11.2）</h2><h3 id="2-1-服务器端的五步流程"><a href="#2-1-服务器端的五步流程" class="headerlink" title="2.1 服务器端的五步流程"></a>2.1 服务器端的五步流程</h3><p>用”打电话”来比喻最好懂：</p>
+<table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>函数</th>
+<th>类比</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1. 创建套接字</td>
+<td><code>socket</code></td>
+<td>先得有一部电话机</td>
+</tr>
+<tr>
+<td>2. 分配地址</td>
+<td><code>bind</code></td>
+<td>电话机还得有个手机号</td>
+</tr>
+<tr>
+<td>3. 监听</td>
+<td><code>listen</code></td>
+<td>得有人值守，把来电记到排队列表里</td>
+</tr>
+<tr>
+<td>4. 接受连接</td>
+<td><code>accept</code></td>
+<td>从队列里取出一个电话接起来</td>
+</tr>
+<tr>
+<td>5. 收发数据</td>
+<td><code>read</code> &#x2F; <code>write</code></td>
+<td>通话：读 &#x3D; 收，写 &#x3D; 发</td>
+</tr>
+<tr>
+<td>6. 关闭</td>
+<td><code>close</code></td>
+<td>挂机</td>
+</tr>
+</tbody></table>
+<p><strong>为什么必须有 <code>listen</code>？</strong> 如果没有这一步，请求队列永远是空的，<code>accept</code> 根本取不出东西，无法工作。</p>
+<h3 id="2-2-代码"><a href="#2-2-代码" class="headerlink" title="2.2 代码"></a>2.2 代码</h3><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br><span class="line">59</span><br><span class="line">60</span><br><span class="line">61</span><br><span class="line">62</span><br><span class="line">63</span><br><span class="line">64</span><br><span class="line">65</span><br><span class="line">66</span><br><span class="line">67</span><br><span class="line">68</span><br><span class="line">69</span><br><span class="line">70</span><br><span class="line">71</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdlib.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;string.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;unistd.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;sys/socket.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;arpa/inet.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="type">void</span> <span class="title function_">handle_error</span><span class="params">(<span class="type">const</span> <span class="type">char</span> *message)</span>;</span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">int</span> argc, <span class="type">char</span> *argv[])</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="type">int</span>                serv_sock;    <span class="comment">/* 服务器套接字：只负责接电话 */</span></span><br><span class="line">    <span class="type">int</span>                clnt_sock;   <span class="comment">/* 客户端套接字：负责和这个客户端说话 */</span></span><br><span class="line">    <span class="class"><span class="keyword">struct</span> <span class="title">sockaddr_in</span> <span class="title">serv_addr</span>;</span>   <span class="comment">/* 服务器地址 */</span></span><br><span class="line">    <span class="class"><span class="keyword">struct</span> <span class="title">sockaddr_in</span> <span class="title">clnt_addr</span>;</span>    <span class="comment">/* 客户端地址 */</span></span><br><span class="line">    <span class="type">socklen_t</span>          clnt_addr_size;</span><br><span class="line">    <span class="type">char</span>               message[] = <span class="string">&quot;Hello World!&quot;</span>;</span><br><span class="line">    <span class="type">ssize_t</span>            len;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> (argc != <span class="number">2</span>) &#123;</span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;Usage: %s &lt;port&gt;\n&quot;</span>, argv[<span class="number">0</span>]);</span><br><span class="line">        <span class="built_in">exit</span>(<span class="number">1</span>);</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 1. 创建套接字：IPv4 + 流式套接字（SOCK_STREAM 就是 TCP） */</span></span><br><span class="line">    serv_sock = socket(PF_INET, SOCK_STREAM, <span class="number">0</span>);</span><br><span class="line">    <span class="keyword">if</span> (serv_sock == <span class="number">-1</span>)</span><br><span class="line">        handle_error(<span class="string">&quot;socket() failed&quot;</span>);</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 2. 准备地址并绑定。先清零，防止残留垃圾值 */</span></span><br><span class="line">    <span class="built_in">memset</span>(&amp;serv_addr, <span class="number">0</span>, <span class="keyword">sizeof</span>(serv_addr));</span><br><span class="line">    serv_addr.sin_family      = AF_INET;</span><br><span class="line">    serv_addr.sin_addr.s_addr = htonl(INADDR_ANY);      <span class="comment">/* 本机所有 IP */</span></span><br><span class="line">    serv_addr.sin_port        = htons(atoi(argv[<span class="number">1</span>]));   <span class="comment">/* 课上用的是 9527 */</span></span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> (bind(serv_sock, (<span class="keyword">struct</span> sockaddr *)&amp;serv_addr, <span class="keyword">sizeof</span>(serv_addr)) == <span class="number">-1</span>) &#123;</span><br><span class="line">        close(serv_sock);        <span class="comment">/* 套接字已经创建成功，返回前必须关掉 */</span></span><br><span class="line">        handle_error(<span class="string">&quot;bind() failed&quot;</span>);</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 3. 监听：第二个参数是排队上限，课上机器比较小，填 3 */</span></span><br><span class="line">    <span class="keyword">if</span> (listen(serv_sock, <span class="number">3</span>) == <span class="number">-1</span>) &#123;</span><br><span class="line">        close(serv_sock);</span><br><span class="line">        handle_error(<span class="string">&quot;listen() failed&quot;</span>);</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 4. 接受连接：同时拿到客户端的地址 */</span></span><br><span class="line">    clnt_addr_size = <span class="keyword">sizeof</span>(clnt_addr);</span><br><span class="line">    clnt_sock = accept(serv_sock, (<span class="keyword">struct</span> sockaddr *)&amp;clnt_addr, &amp;clnt_addr_size);</span><br><span class="line">    <span class="keyword">if</span> (clnt_sock == <span class="number">-1</span>) &#123;</span><br><span class="line">        close(serv_sock);</span><br><span class="line">        handle_error(<span class="string">&quot;accept() failed&quot;</span>);</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 5. 发送数据：注意用的是 clnt_sock，不是 serv_sock！ */</span></span><br><span class="line">    len = write(clnt_sock, message, <span class="keyword">sizeof</span>(message));</span><br><span class="line">    <span class="keyword">if</span> (len != <span class="keyword">sizeof</span>(message))</span><br><span class="line">        handle_error(<span class="string">&quot;write() failed&quot;</span>);</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 6. 关闭 */</span></span><br><span class="line">    close(clnt_sock);</span><br><span class="line">    close(serv_sock);</span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="type">void</span> <span class="title function_">handle_error</span><span class="params">(<span class="type">const</span> <span class="type">char</span> *message)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="built_in">fputs</span>(message, <span class="built_in">stderr</span>);</span><br><span class="line">    fputc(<span class="string">&#x27;\n&#x27;</span>, <span class="built_in">stderr</span>);</span><br><span class="line">    <span class="built_in">exit</span>(<span class="number">1</span>);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h3 id="2-3-关键细节"><a href="#2-3-关键细节" class="headerlink" title="2.3 关键细节"></a>2.3 关键细节</h3><ul>
+<li><strong><code>PF_INET</code> 与 <code>AF_INET</code></strong>：<code>PF_</code> 是协议族，用于创建套接字；<code>AF_</code> 是地址族，用于填写地址。数值相同，只是使用场合不同，要成对使用。</li>
+<li><strong><code>(struct sockaddr *)</code> 强制转换</strong>：<code>bind</code>、<code>accept</code> 等函数的参数类型是通用的 <code>struct sockaddr *</code>，而我们实际填的是 <code>struct sockaddr_in</code>。这样做是为了兼容 C 语言（C 没有函数重载，不可能为每种地址结构写一个版本）。</li>
+<li><strong><code>htonl</code> &#x2F; <code>htons</code></strong>：host to network，主机字节序转网络字节序。<code>l</code> 处理 4 字节（IP），<code>s</code> 处理 2 字节（端口）。</li>
+<li><strong><code>INADDR_ANY</code></strong> 就是 <code>0.0.0.0</code>，表示本机所有网卡。外网 IP 之所以连不进来，是因为路由器默认”只许出不许进”，需要主动连接或做端口映射。</li>
+<li><strong>错误返回前要 <code>close</code></strong>：不要指望程序退出时系统自动关闭，否则套接字资源可能长时间不释放。</li>
+<li><strong><code>write</code> 的返回值是实际写入的字节数</strong>，不等于预期长度就说明发送有问题。注意 <code>write</code> 返回的是 <code>ssize_t</code>，不要用 <code>int</code> 接，否则会有类型警告。</li>
+<li><strong>服务器关闭，客户端会自动感知关闭</strong>：因为关闭一端时会向对方发一个结束包，对方应答后连接才真正断开。所以示例里 <code>close(clnt_sock)</code> 可以省略，但实际开发中<strong>每次服务完一个客户端都应当关闭它</strong>，服务器才能继续接下一个。</li>
+<li><strong>“完美编译”</strong>：开源代码里常见大量编译警告，但自己的代码应尽量做到零警告，这会逼你真正理解 C&#x2F;C++ 的类型系统。</li>
+</ul>
+<hr>
+<h2 id="三、connect-函数与客户端的地址（11-3）"><a href="#三、connect-函数与客户端的地址（11-3）" class="headerlink" title="三、connect 函数与客户端的地址（11.3）"></a>三、connect 函数与客户端的地址（11.3）</h2><h3 id="3-1-connect-函数"><a href="#3-1-connect-函数" class="headerlink" title="3.1 connect 函数"></a>3.1 connect 函数</h3><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;sys/socket.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">connect</span><span class="params">(<span class="type">int</span>                    sockfd,     <span class="comment">/* 客户端套接字 */</span></span></span><br><span class="line"><span class="params">            <span class="type">const</span> <span class="keyword">struct</span> sockaddr *serv_addr,  <span class="comment">/* 服务器地址，填法和服务器端一样 */</span></span></span><br><span class="line"><span class="params">            <span class="type">socklen_t</span>              addrlen)</span>;   <span class="comment">/* 地址长度 */</span></span><br><span class="line"><span class="comment">/* 成功返回 0，失败返回 -1 */</span></span><br></pre></td></tr></table></figure>
+
+<p>地址只填三项：<code>sin_family = AF_INET</code>、服务器 IP、服务器端口。<strong>地址长度必须传</strong>：函数默认的参数类型是通用的 <code>struct sockaddr</code>，实际传入的结构体五花八门，长度是它识别地址的重要依据。</p>
+<h3 id="3-2-客户端的地址在哪里？"><a href="#3-2-客户端的地址在哪里？" class="headerlink" title="3.2 客户端的地址在哪里？"></a>3.2 客户端的地址在哪里？</h3><p>这是一个很多人写了两三年网络程序都没想过的问题：服务器用 <code>bind</code> 给了自己地址和端口，那客户端呢？</p>
+<p><strong>客户端不需要 <code>bind</code>。调用 <code>connect</code> 成功时，操作系统内核会自动给客户端分配 IP 和端口。</strong></p>
+<p>注意：不是”客户端不需要地址”，而是”不用你自己分配”。一台机器最多只有 65536 个端口（0 ～ 65535），如果本机端口被占满，<code>connect</code> 就会失败。</p>
+<h3 id="3-3-connect-失败的两种常见原因"><a href="#3-3-connect-失败的两种常见原因" class="headerlink" title="3.3 connect 失败的两种常见原因"></a>3.3 connect 失败的两种常见原因</h3><table>
+<thead>
+<tr>
+<th>原因</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>本机网络资源耗尽</td>
+<td>没有空闲端口可分配</td>
+</tr>
+<tr>
+<td>远端服务器不存在</td>
+<td>比如 IP 手一抖输错了，根本连不上</td>
+</tr>
+</tbody></table>
+<h3 id="3-4-客户端自动分配的端口范围"><a href="#3-4-客户端自动分配的端口范围" class="headerlink" title="3.4 客户端自动分配的端口范围"></a>3.4 客户端自动分配的端口范围</h3><table>
+<thead>
+<tr>
+<th>范围</th>
+<th>名称</th>
+<th>谁在用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0 ～ 1024</td>
+<td>知名端口</td>
+<td>系统服务，0 是特殊值</td>
+</tr>
+<tr>
+<td>1025 ～ 49151</td>
+<td>注册端口</td>
+<td>服务器绑定时常选这里</td>
+</tr>
+<tr>
+<td>49152 ～ 65535</td>
+<td>动态&#x2F;私有端口</td>
+<td><strong>客户端优先从这里分配</strong></td>
+</tr>
+</tbody></table>
+<p>这也是为什么上章讲 UDP 时，客户端首次 <code>sendto</code> 时会自动分配地址——原理相同。</p>
+<h3 id="3-5-客户端的流程"><a href="#3-5-客户端的流程" class="headerlink" title="3.5 客户端的流程"></a>3.5 客户端的流程</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">创建套接字 → connect（拨号） → 读 / 写 → close</span><br></pre></td></tr></table></figure>
+
+<p>客户端<strong>不需要 <code>bind</code> 和 <code>listen</code></strong>：因为是它主动去找别人，目标很明确。</p>
+<hr>
+<h2 id="四、第一个-TCP-客户端-fork-联调（11-4）"><a href="#四、第一个-TCP-客户端-fork-联调（11-4）" class="headerlink" title="四、第一个 TCP 客户端 + fork 联调（11.4）"></a>四、第一个 TCP 客户端 + fork 联调（11.4）</h2><h3 id="4-1-两边的调用时机要对应"><a href="#4-1-两边的调用时机要对应" class="headerlink" title="4.1 两边的调用时机要对应"></a>4.1 两边的调用时机要对应</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">服务器：socket → bind → listen → accept → read/write → close</span><br><span class="line">客户端：socket ──────────────→ connect → read/write → close</span><br><span class="line">                                  ↑</span><br><span class="line">                    必须在 listen 之后、服务器 close 之前</span><br></pre></td></tr></table></figure>
+
+<ul>
+<li>在 <code>listen</code> 之前 <code>connect</code> 无效；</li>
+<li>服务器 <code>close</code> 之后再 <code>connect</code> 也无效。</li>
+</ul>
+<p><strong>读写是颠倒对应的</strong>：一边写，另一边必须读。如果两边都在读，没人发，就一起卡死；两边都在写，没人收，同样出问题。</p>
+<h3 id="4-2-怎么让服务器和客户端同时运行？"><a href="#4-2-怎么让服务器和客户端同时运行？" class="headerlink" title="4.2 怎么让服务器和客户端同时运行？"></a>4.2 怎么让服务器和客户端同时运行？</h3><p>服务器卡在 <code>accept</code> 等客户端，客户端卡在 <code>connect</code> 等服务器，一个进程怎么都跑不起来。答案就是进程控制里讲过的 <strong><code>fork</code></strong>。</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdlib.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;unistd.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;sys/wait.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">lesson60_server</span><span class="params">(<span class="type">void</span>)</span>;                    <span class="comment">/* 上一节的服务器代码 */</span></span><br><span class="line"><span class="type">void</span> <span class="title function_">start_client</span><span class="params">(<span class="type">void</span>)</span>;                     <span class="comment">/* 下面写的客户端 */</span></span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="type">pid_t</span> pid = fork();</span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> (pid == <span class="number">0</span>) &#123;</span><br><span class="line">        <span class="comment">/* 子进程：客户端。先睡 1 秒，让服务器先跑起来 */</span></span><br><span class="line">        sleep(<span class="number">1</span>);</span><br><span class="line">        start_client();</span><br><span class="line">    &#125; <span class="keyword">else</span> <span class="keyword">if</span> (pid &gt; <span class="number">0</span>) &#123;</span><br><span class="line">        <span class="comment">/* 父进程：服务器 */</span></span><br><span class="line">        lesson60_server();</span><br><span class="line">        wait(<span class="literal">NULL</span>);          <span class="comment">/* 回收子进程，避免产生僵尸进程 */</span></span><br><span class="line">    &#125; <span class="keyword">else</span> &#123;</span><br><span class="line">        <span class="built_in">puts</span>(<span class="string">&quot;fork() failed&quot;</span>);</span><br><span class="line">    &#125;</span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<ul>
+<li><code>fork</code> 在父进程中返回子进程的 PID（<code>&gt; 0</code>），在子进程中返回 <code>0</code>，出错返回 <code>-1</code>；</li>
+<li><code>wait</code> 的头文件是 <code>&lt;sys/wait.h&gt;</code>；</li>
+<li>虽然新版操作系统会自动回收，但不能保证运行环境永远这么智能，最好自己清理。</li>
+</ul>
+<h3 id="4-3-客户端代码"><a href="#4-3-客户端代码" class="headerlink" title="4.3 客户端代码"></a>4.3 客户端代码</h3><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">void</span> <span class="title function_">start_client</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="type">int</span>                sock;</span><br><span class="line">    <span class="class"><span class="keyword">struct</span> <span class="title">sockaddr_in</span> <span class="title">serv_addr</span>;</span>   <span class="comment">/* 注意：这里填的是服务器地址，不是自己的 */</span></span><br><span class="line">    <span class="type">char</span>               buffer[<span class="number">256</span>] = &#123;<span class="number">0</span>&#125;;</span><br><span class="line">    <span class="type">ssize_t</span>            len;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 1. 创建套接字 */</span></span><br><span class="line">    sock = socket(PF_INET, SOCK_STREAM, <span class="number">0</span>);</span><br><span class="line">    <span class="keyword">if</span> (sock == <span class="number">-1</span>) &#123;</span><br><span class="line">        <span class="built_in">fputs</span>(<span class="string">&quot;socket() failed&quot;</span>, <span class="built_in">stderr</span>);</span><br><span class="line">        <span class="built_in">exit</span>(<span class="number">1</span>);</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 2. 填写服务器地址，先清零 */</span></span><br><span class="line">    <span class="built_in">memset</span>(&amp;serv_addr, <span class="number">0</span>, <span class="keyword">sizeof</span>(serv_addr));</span><br><span class="line">    serv_addr.sin_family      = AF_INET;</span><br><span class="line">    serv_addr.sin_addr.s_addr = inet_addr(<span class="string">&quot;127.0.0.1&quot;</span>);   <span class="comment">/* 回环地址：本机 */</span></span><br><span class="line">    serv_addr.sin_port        = htons(<span class="number">9527</span>);</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 3. 连接 */</span></span><br><span class="line">    <span class="keyword">if</span> (connect(sock, (<span class="keyword">struct</span> sockaddr *)&amp;serv_addr, <span class="keyword">sizeof</span>(serv_addr)) == <span class="number">-1</span>) &#123;</span><br><span class="line">        <span class="built_in">fputs</span>(<span class="string">&quot;connect() failed&quot;</span>, <span class="built_in">stderr</span>);</span><br><span class="line">        <span class="built_in">exit</span>(<span class="number">1</span>);</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 4. 读取服务器发来的消息 */</span></span><br><span class="line">    len = read(sock, buffer, <span class="keyword">sizeof</span>(buffer) - <span class="number">1</span>);</span><br><span class="line">    <span class="keyword">if</span> (len &gt; <span class="number">0</span>)</span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;Message from server: %s&quot;</span>, buffer);</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 5. 关闭 */</span></span><br><span class="line">    close(sock);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h3 id="4-4-联调中踩的坑"><a href="#4-4-联调中踩的坑" class="headerlink" title="4.4 联调中踩的坑"></a>4.4 联调中踩的坑</h3><ul>
+<li><strong>客户端不能填 <code>INADDR_ANY</code>。</strong> 服务器填 <code>0.0.0.0</code> 是”在所有 IP 上监听”；客户端要是这么填，等于”我要连接所有的 IP”，就像给全世界每个人寄一份快递，光运费就破产了。本机测试要填 <code>127.0.0.1</code>。</li>
+<li><strong>老师故意漏写了 IP 这一行</strong>，结果 <code>connect</code> 直接失败。排查方法：在 <code>accept</code> &#x2F; <code>connect</code> 前后都加打印，看清楚是成功还是失败。</li>
+<li><strong>“一切皆文件”</strong>：标准输入 <code>stdin</code>、标准输出 <code>stdout</code> 也是文件，所以能用 <code>fgets</code> 从键盘读、用 <code>fputs</code> 往屏幕写。</li>
+</ul>
+<h3 id="4-5-一个延伸：套接字也能做进程间通信"><a href="#4-5-一个延伸：套接字也能做进程间通信" class="headerlink" title="4.5 一个延伸：套接字也能做进程间通信"></a>4.5 一个延伸：套接字也能做进程间通信</h3><p>上面的例子里，主进程是服务器，子进程是客户端，服务器把 “Hello World!” 发给了子进程。<strong>套接字天然可以用来做进程间通信</strong>，而且是跨机器也能用的方式。</p>
+<hr>
+<h2 id="五、迭代服务器：一次服务多个客户端（11-5）"><a href="#五、迭代服务器：一次服务多个客户端（11-5）" class="headerlink" title="五、迭代服务器：一次服务多个客户端（11.5）"></a>五、迭代服务器：一次服务多个客户端（11.5）</h2><h3 id="5-1-原始版本的问题"><a href="#5-1-原始版本的问题" class="headerlink" title="5.1 原始版本的问题"></a>5.1 原始版本的问题</h3><p>上一个服务器启动一次只能服务一个客户端，服务完就结束。生产环境不可能这样：上万个用户，总不能每来一个就重启一次程序。那只能算教学玩具。</p>
+<h3 id="5-2-改进思路：加一个-while"><a href="#5-2-改进思路：加一个-while" class="headerlink" title="5.2 改进思路：加一个 while"></a>5.2 改进思路：加一个 <code>while</code></h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">socket → bind → listen</span><br><span class="line">                     │</span><br><span class="line">          ┌──────────┴──────────┐</span><br><span class="line">          │   while (1)         │</span><br><span class="line">          │     accept          │  ← 每次服务完一个客户端，</span><br><span class="line">          │     read / write    │     回到这里继续等下一个</span><br><span class="line">          │     close(clnt_sock)│</span><br><span class="line">          └─────────────────────┘</span><br></pre></td></tr></table></figure>
+
+<p>前几步（创建、绑定、监听）是公共的，只执行一次；<strong>需要反复执行的只有 <code>accept</code> 及其后的处理</strong>。</p>
+<p>“迭代”就是更新换代：保留一部分逻辑，修改另一部分，让服务器逐步变强。</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">/* ... socket / bind / listen 与之前相同 ... */</span></span><br><span class="line"></span><br><span class="line"><span class="keyword">while</span> (<span class="number">1</span>) &#123;</span><br><span class="line">    clnt_sock = accept(serv_sock, (<span class="keyword">struct</span> sockaddr *)&amp;clnt_addr, &amp;clnt_addr_size);</span><br><span class="line">    <span class="keyword">if</span> (clnt_sock == <span class="number">-1</span>) &#123;</span><br><span class="line">        close(serv_sock);</span><br><span class="line">        handle_error(<span class="string">&quot;accept() failed&quot;</span>);</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="built_in">memset</span>(buffer, <span class="number">0</span>, <span class="keyword">sizeof</span>(buffer));          <span class="comment">/* 先清空缓冲区 */</span></span><br><span class="line">    len = read(clnt_sock, buffer, <span class="keyword">sizeof</span>(buffer) - <span class="number">1</span>);</span><br><span class="line">    <span class="keyword">if</span> (len &gt; <span class="number">0</span>)</span><br><span class="line">        write(clnt_sock, buffer, len);           <span class="comment">/* 收到什么就回什么 */</span></span><br><span class="line"></span><br><span class="line">    close(clnt_sock);                           <span class="comment">/* 只关客户端，服务器继续 */</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h3 id="5-3-测试结果"><a href="#5-3-测试结果" class="headerlink" title="5.3 测试结果"></a>5.3 测试结果</h3><p>客户端连接两次，屏幕上打印出两次 <code>hello here is client</code>，证明服务器确实连续服务了两个客户端。</p>
+<h3 id="5-4-遗留问题"><a href="#5-4-遗留问题" class="headerlink" title="5.4 遗留问题"></a>5.4 遗留问题</h3><p>服务器现在是无限循环，只能用 <code>Ctrl + C</code> 强制结束，这不合理。下一节加入手动控制。</p>
+<hr>
+<h2 id="六、回声服务器：加上交互（11-6）"><a href="#六、回声服务器：加上交互（11-6）" class="headerlink" title="六、回声服务器：加上交互（11.6）"></a>六、回声服务器：加上交互（11.6）</h2><p><strong>回声服务器</strong>：客户端发什么，服务器就原样回什么。像对着山谷喊一声，山谷回你同样的声音。</p>
+<h3 id="6-1-客户端：从键盘读取输入"><a href="#6-1-客户端：从键盘读取输入" class="headerlink" title="6.1 客户端：从键盘读取输入"></a>6.1 客户端：从键盘读取输入</h3><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">char</span> buffer[<span class="number">256</span>] = &#123;<span class="number">0</span>&#125;;</span><br><span class="line"></span><br><span class="line"><span class="keyword">while</span> (<span class="number">1</span>) &#123;</span><br><span class="line">    <span class="built_in">fputs</span>(<span class="string">&quot;Input message(Q to quit): &quot;</span>, <span class="built_in">stdout</span>);      <span class="comment">/* 提示语 */</span></span><br><span class="line">    fgets(buffer, <span class="keyword">sizeof</span>(buffer), <span class="built_in">stdin</span>);             <span class="comment">/* 从键盘读一行 */</span></span><br><span class="line"></span><br><span class="line">    <span class="comment">/* fgets 会把回车 &#x27;\n&#x27; 一起读进来，所以要比较 &quot;q\n&quot; */</span></span><br><span class="line">    <span class="keyword">if</span> ((<span class="built_in">strcmp</span>(buffer, <span class="string">&quot;q\n&quot;</span>) == <span class="number">0</span>) || (<span class="built_in">strcmp</span>(buffer, <span class="string">&quot;Q\n&quot;</span>) == <span class="number">0</span>))</span><br><span class="line">        <span class="keyword">break</span>;</span><br><span class="line"></span><br><span class="line">    len = <span class="built_in">strlen</span>(buffer);</span><br><span class="line">    write(sock, buffer, len);                         <span class="comment">/* 发送实际长度 */</span></span><br><span class="line"></span><br><span class="line">    <span class="built_in">memset</span>(buffer, <span class="number">0</span>, <span class="keyword">sizeof</span>(buffer));               <span class="comment">/* 接收前必须清零 */</span></span><br><span class="line">    len = read(sock, buffer, <span class="keyword">sizeof</span>(buffer) - <span class="number">1</span>);</span><br><span class="line">    <span class="keyword">if</span> (len &lt;= <span class="number">0</span>)</span><br><span class="line">        <span class="keyword">break</span>;</span><br><span class="line"></span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;Message from server: %s&quot;</span>, buffer);</span><br><span class="line">&#125;</span><br><span class="line">close(sock);</span><br></pre></td></tr></table></figure>
+
+<p>要点：</p>
+<ul>
+<li><code>fgets(buffer, sizeof(buffer), stdin)</code>：从标准输入流读一行，按回车算一次输入，<strong>换行符会保留在字符串里</strong>。</li>
+<li>用 <code>||</code> 连接多个条件时，<strong>给每个条件加上括号</strong>，避免运算符优先级引发意外。</li>
+<li>发送用 <code>strlen</code>（实际内容的长度），接收用 <code>sizeof</code>（缓冲区容量）。</li>
+</ul>
+<h3 id="6-2-服务器：限次服务-持续回声"><a href="#6-2-服务器：限次服务-持续回声" class="headerlink" title="6.2 服务器：限次服务 + 持续回声"></a>6.2 服务器：限次服务 + 持续回声</h3><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">int</span> i;</span><br><span class="line"><span class="type">char</span> buffer[<span class="number">256</span>] = &#123;<span class="number">0</span>&#125;;</span><br><span class="line"><span class="type">ssize_t</span> len;</span><br><span class="line"></span><br><span class="line"><span class="keyword">for</span> (i = <span class="number">0</span>; i &lt; <span class="number">2</span>; i++) &#123;               <span class="comment">/* 只服务 2 个客户端，方便测试 */</span></span><br><span class="line">    clnt_sock = accept(serv_sock, (<span class="keyword">struct</span> sockaddr *)&amp;clnt_addr, &amp;clnt_addr_size);</span><br><span class="line">    <span class="keyword">if</span> (clnt_sock == <span class="number">-1</span>)</span><br><span class="line">        <span class="keyword">break</span>;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">while</span> ((len = read(clnt_sock, buffer, <span class="keyword">sizeof</span>(buffer) - <span class="number">1</span>)) &gt; <span class="number">0</span>) &#123;</span><br><span class="line">        <span class="keyword">if</span> (write(clnt_sock, buffer, len) != len) &#123;   <span class="comment">/* 没发完整就出错 */</span></span><br><span class="line">            <span class="built_in">fputs</span>(<span class="string">&quot;write() failed&quot;</span>, <span class="built_in">stderr</span>);</span><br><span class="line">            <span class="keyword">break</span>;</span><br><span class="line">        &#125;</span><br><span class="line">        <span class="built_in">memset</span>(buffer, <span class="number">0</span>, <span class="keyword">sizeof</span>(buffer));            <span class="comment">/* 每次读完清零 */</span></span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    close(clnt_sock);</span><br><span class="line">&#125;</span><br><span class="line">close(serv_sock);</span><br></pre></td></tr></table></figure>
+
+<ul>
+<li><code>while ((len = read(...)) &gt; 0)</code>：只要还能读到数据（<code>len &gt; 0</code>），就继续回声，直到客户端断开。</li>
+<li>这里的 <code>=</code> 是赋值、<code>&gt; 0</code> 才是判断，所以多打一个空格增加可读性；稳妥的写法是把赋值整体加括号 <code>((len = read(...)) &gt; 0)</code>。</li>
+<li><code>write</code> 的返回值不等于 <code>len</code>，说明数据没有完整发出去，必须处理。</li>
+</ul>
+<h3 id="6-3-实际运行暴露的-bug：缓冲区残留"><a href="#6-3-实际运行暴露的-bug：缓冲区残留" class="headerlink" title="6.3 实际运行暴露的 bug：缓冲区残留"></a>6.3 实际运行暴露的 bug：缓冲区残留</h3><p>现象：第一次输入 <code>hello world</code> 正常；第二次输入 <code>ok</code> 后，服务器报 <code>write() failed</code> 并退出。</p>
+<p>原因：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">第一次读入后：  h e l l o   w o r l d \n</span><br><span class="line">第二次读入后：  o k \n l o   w o r l d \n     ← 只覆盖了前 3 个字节！</span><br></pre></td></tr></table></figure>
+
+<p>第二次只收到 3 个字节（<code>ok\n</code>），但缓冲区后面还留着上次的 <code>lo world\n</code>。用 <code>strlen</code> 去量长度，得到的远大于 3，于是 <code>write</code> 返回值和预期对不上，误判为发送失败。</p>
+<p><strong>解决办法：每次读取之前先 <code>memset</code> 把缓冲区清零。</strong> 这样缓冲区里只有本次真正收到的内容。</p>
+<blockquote>
+<p>排查思路：先加打印把 <code>len</code> 和 <code>buffer</code> 的内容打出来，再对比现象，就能定位到是缓冲区的问题。<strong>调试时要把中间值打印出来看，而不是盯着代码猜。</strong></p>
+</blockquote>
+<h3 id="6-4-课后作业：read-失败时该关谁？"><a href="#6-4-课后作业：read-失败时该关谁？" class="headerlink" title="6.4 课后作业：read 失败时该关谁？"></a>6.4 课后作业：<code>read</code> 失败时该关谁？</h3><p>原代码在读失败时直接 <code>close(serv_sock)</code> 并 <code>return</code>，把整个服务器都关了。这不对：</p>
+<ul>
+<li>某一个客户端出问题，没必要让整个服务器陪葬；</li>
+<li>服务完一个客户端后也不该退出函数，而应继续等待下一个客户端。</li>
+</ul>
+<p><strong>正确做法：只 <code>close(clnt_sock)</code>，然后回到循环继续 <code>accept</code>。</strong></p>
+<h3 id="6-5-关于无限循环"><a href="#6-5-关于无限循环" class="headerlink" title="6.5 关于无限循环"></a>6.5 关于无限循环</h3><p>实际生产中的服务器基本都是无限循环，启动后一般不关闭。要关闭就重启，”所有的问题都会在重启当中灰飞烟灭”。</p>
+<hr>
+<h2 id="七、一个字节都不能少：循环收发（11-7）"><a href="#七、一个字节都不能少：循环收发（11-7）" class="headerlink" title="七、一个字节都不能少：循环收发（11.7）"></a>七、一个字节都不能少：循环收发（11.7）</h2><h3 id="7-1-一个想当然的错误假设"><a href="#7-1-一个想当然的错误假设" class="headerlink" title="7.1 一个想当然的错误假设"></a>7.1 一个想当然的错误假设</h3><p>之前的代码有一个隐藏假设：<strong>每次 <code>read</code> &#x2F; <code>write</code> 都刚好以一个字符串为单位完成。</strong></p>
+<p>实际上不是。原因：</p>
+<ul>
+<li>缓冲区可能有 4096 字节，要发的数据可能有几兆，甚至上百兆（传一个文件很正常）；</li>
+<li>TCP 一个包的长度有限，大约 1300 字节，还要扣掉各种头部，实际更小；</li>
+<li>超过就会<strong>分包</strong>。</li>
+</ul>
+<p>于是你发送 4096 字节，<code>write</code> 第一次可能只返回 1200 多，剩下的要继续发。如果直接拿返回值和总长度比较，就会误判为”发送失败”，服务器直接退出。</p>
+<blockquote>
+<p>平时手动测试发现不了，是因为没人会闲到敲两千个字符。但用户会。很多线上的 bug 就是这样来的：代码逻辑看着没问题，只是没考虑到极端情况。</p>
+</blockquote>
+<h3 id="7-2-正确写法：循环写，直到写完"><a href="#7-2-正确写法：循环写，直到写完" class="headerlink" title="7.2 正确写法：循环写，直到写完"></a>7.2 正确写法：循环写，直到写完</h3><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">size_t</span> len  = <span class="built_in">strlen</span>(buffer);     <span class="comment">/* 总共要发多少 */</span></span><br><span class="line"><span class="type">size_t</span> sent = <span class="number">0</span>;                  <span class="comment">/* 已经发了多少 */</span></span><br><span class="line"><span class="type">ssize_t</span> ret;</span><br><span class="line"></span><br><span class="line"><span class="keyword">while</span> (sent &lt; len) &#123;</span><br><span class="line">    <span class="comment">/* 从还没发的那一段开始，发剩下的长度 */</span></span><br><span class="line">    ret = write(sock, buffer + sent, len - sent);</span><br><span class="line">    <span class="keyword">if</span> (ret &lt;= <span class="number">0</span>) &#123;               <span class="comment">/* 连接出问题了 */</span></span><br><span class="line">        <span class="built_in">fputs</span>(<span class="string">&quot;write() failed&quot;</span>, <span class="built_in">stderr</span>);</span><br><span class="line">        close(sock);</span><br><span class="line">        <span class="keyword">return</span>;</span><br><span class="line">    &#125;</span><br><span class="line">    sent += (<span class="type">size_t</span>)ret;          <span class="comment">/* 累加已发送的数量 */</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>过程示意（假设要发 2048 字节，一次只能发 1200）：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">第 1 次：write(buffer + 0,    2048) → 实际发出 1200，sent = 1200</span><br><span class="line">第 2 次：write(buffer + 1200,  848) → 实际发出  848，sent = 2048</span><br><span class="line">sent == len，循环结束</span><br></pre></td></tr></table></figure>
+
+<p><code>buffer + sent</code> 是指针运算：指针往后移 <code>sent</code> 个字节，正好指向上一次发完的位置。</p>
+<h3 id="7-3-循环读，直到读够"><a href="#7-3-循环读，直到读够" class="headerlink" title="7.3 循环读，直到读够"></a>7.3 循环读，直到读够</h3><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">size_t</span> received = <span class="number">0</span>;</span><br><span class="line"><span class="type">ssize_t</span> ret;</span><br><span class="line"></span><br><span class="line"><span class="keyword">while</span> (received &lt; len) &#123;          <span class="comment">/* len 是这次约定要读的总字节数 */</span></span><br><span class="line">    ret = read(sock, buffer + received, len - received);</span><br><span class="line">    <span class="keyword">if</span> (ret &lt;= <span class="number">0</span>) &#123;</span><br><span class="line">        <span class="built_in">fputs</span>(<span class="string">&quot;read() failed&quot;</span>, <span class="built_in">stderr</span>);</span><br><span class="line">        close(clnt_sock);         <span class="comment">/* 注意：只关客户端，不要关服务器 */</span></span><br><span class="line">        <span class="keyword">break</span>;</span><br><span class="line">    &#125;</span><br><span class="line">    received += (<span class="type">size_t</span>)ret;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h3 id="7-4-为什么服务器反而不用这么写？"><a href="#7-4-为什么服务器反而不用这么写？" class="headerlink" title="7.4 为什么服务器反而不用这么写？"></a>7.4 为什么服务器反而不用这么写？</h3><p>服务器是”来多少读多少、读到就回”，<code>while ((len = read(...)) &gt; 0)</code> 天然就是循环读，所以不用额外处理。<strong>真正受影响的是客户端</strong>——它必须确保自己发出的、要收到的字节数是完整的。</p>
+<h3 id="7-5-套接字出错后的两种处理方式"><a href="#7-5-套接字出错后的两种处理方式" class="headerlink" title="7.5 套接字出错后的两种处理方式"></a>7.5 套接字出错后的两种处理方式</h3><table>
+<thead>
+<tr>
+<th>方式</th>
+<th>做法</th>
+<th>评价</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>标记后继续走流程</td>
+<td>把返回值记为 -1，<code>break</code> 后让后续的读也失败</td>
+<td>可行，但绕了一圈</td>
+</tr>
+<tr>
+<td><strong>直接退出</strong></td>
+<td>打印错误后直接 <code>return</code></td>
+<td><strong>最稳妥</strong>：套接字已经失效，继续往下执行完全不可控</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="八、自己设计数据包：云端计算器（11-8、11-9）"><a href="#八、自己设计数据包：云端计算器（11-8、11-9）" class="headerlink" title="八、自己设计数据包：云端计算器（11.8、11.9）"></a>八、自己设计数据包：云端计算器（11.8、11.9）</h2><h3 id="8-1-什么是”云计算”"><a href="#8-1-什么是”云计算”" class="headerlink" title="8.1 什么是”云计算”"></a>8.1 什么是”云计算”</h3><p>把计算放到服务器上做，客户端只负责发请求、拿结果。真正的云计算要复杂得多，但再庞大的系统，也是从”一个客户端 + 一个服务器”开始的。这种结构就叫 <strong>C&#x2F;S 架构</strong>（Client&#x2F;Server，客户端&#x2F;服务器架构）。</p>
+<p>好处：客户端本地 CPU 消耗很低，重活累活都交给服务器——“卖的就是服务”。</p>
+<h3 id="8-2-约定数据格式（协议）"><a href="#8-2-约定数据格式（协议）" class="headerlink" title="8.2 约定数据格式（协议）"></a>8.2 约定数据格式（协议）</h3><table>
+<thead>
+<tr>
+<th>内容</th>
+<th>占用</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>操作数个数</td>
+<td>1 字节</td>
+<td>取值范围 2 ～ 255</td>
+</tr>
+<tr>
+<td>每个操作数</td>
+<td>4 字节</td>
+<td>32 位程序中一个 <code>int</code> 占 4 字节</td>
+</tr>
+<tr>
+<td>运算符</td>
+<td>1 字节</td>
+<td><code>+</code>、<code>-</code>、<code>*</code>（整数连除容易变成 0，所以不支持除）</td>
+</tr>
+<tr>
+<td>返回结果</td>
+<td>4 字节</td>
+<td>服务器算完后回传</td>
+</tr>
+</tbody></table>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line">客户端 → 服务器：</span><br><span class="line">┌──────┬─────────┬─────────┬─────┬─────────┬──────┐</span><br><span class="line">│ 个数 │ 操作数 1 │ 操作数 2 │ ... │ 操作数 n │ 运算符│</span><br><span class="line">│ 1字节│  4字节   │  4字节   │     │  4字节   │ 1字节 │</span><br><span class="line">└──────┴─────────┴─────────┴─────┴─────────┴──────┘</span><br><span class="line"></span><br><span class="line">服务器 → 客户端：</span><br><span class="line">┌──────────┐</span><br><span class="line">│ 计算结果  │  4 字节</span><br><span class="line">└──────────┘</span><br></pre></td></tr></table></figure>
+
+<p><strong>为什么 1 字节最多是 255？</strong> 一个字节 8 位，全为 1 时是 <code>0xFF</code> &#x3D; 255。能表示的数是 0 ～ 255，共 256 个，最大值是 255 而不是 256。</p>
+<p><strong>为什么至少要有 2 个操作数？</strong> 只有 1 个数，谁跟谁加减乘？这是个隐含条件。</p>
+<p><strong>为什么是 4 字节？</strong> 因为在 32 位编程环境下 <code>int</code> 占 4 字节。如果是 64 位程序或嵌入式芯片，可能是 8 字节甚至 2 字节。<strong>不要想死，要依据实际硬件情况来确定。</strong></p>
+<h3 id="8-3-客户端代码"><a href="#8-3-客户端代码" class="headerlink" title="8.3 客户端代码"></a>8.3 客户端代码</h3><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">char</span> buffer[<span class="number">1024</span>] = &#123;<span class="number">0</span>&#125;;       <span class="comment">/* 255 × 4 + 2 &lt; 1024，足够用 */</span></span><br><span class="line"><span class="type">int</span>  opnd_cnt = <span class="number">0</span>;</span><br><span class="line"><span class="type">char</span> op;</span><br><span class="line"></span><br><span class="line"><span class="comment">/* 1. 输入操作数个数 */</span></span><br><span class="line"><span class="built_in">fputs</span>(<span class="string">&quot;Operand count: &quot;</span>, <span class="built_in">stdout</span>);</span><br><span class="line"><span class="built_in">scanf</span>(<span class="string">&quot;%d&quot;</span>, &amp;opnd_cnt);</span><br><span class="line"></span><br><span class="line"><span class="keyword">if</span> ((opnd_cnt &lt;= <span class="number">1</span>) || (opnd_cnt &gt;= <span class="number">256</span>)) &#123;</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;Operand count %d is too small or too large\n&quot;</span>, opnd_cnt);</span><br><span class="line">    close(sock);</span><br><span class="line">    <span class="keyword">return</span>;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="comment">/* 2. 第 1 个字节：个数。强制转成 char 才能放进字节数组 */</span></span><br><span class="line">buffer[<span class="number">0</span>] = (<span class="type">char</span>)opnd_cnt;</span><br><span class="line"></span><br><span class="line"><span class="comment">/* 3. 第 2 字节起：每 4 字节存一个整数 */</span></span><br><span class="line"><span class="keyword">for</span> (<span class="type">int</span> i = <span class="number">0</span>; i &lt; opnd_cnt; i++) &#123;</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;Operand %d: &quot;</span>, i + <span class="number">1</span>);</span><br><span class="line">    <span class="built_in">scanf</span>(<span class="string">&quot;%d&quot;</span>, (<span class="type">int</span> *)&amp;buffer[<span class="number">1</span> + i * <span class="number">4</span>]);    <span class="comment">/* 偏移量 = 1 + i × 4 */</span></span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="comment">/* 4. 吃掉输完数字后按的那个回车 */</span></span><br><span class="line">fgetc(<span class="built_in">stdin</span>);</span><br><span class="line"></span><br><span class="line"><span class="comment">/* 5. 最后一个字节：运算符 */</span></span><br><span class="line"><span class="built_in">fputs</span>(<span class="string">&quot;Operator: &quot;</span>, <span class="built_in">stdout</span>);</span><br><span class="line"><span class="built_in">scanf</span>(<span class="string">&quot;%c&quot;</span>, &amp;buffer[<span class="number">1</span> + opnd_cnt * <span class="number">4</span>]);      <span class="comment">/* 偏移量 = 1 + 个数 × 4 */</span></span><br></pre></td></tr></table></figure>
+
+<p><strong>偏移量怎么记？</strong></p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">下标:   0     1  2  3  4     5  6  7  8     9 10 11 12</span><br><span class="line">内容: [个数] [   操作数 1   ] [   操作数 2   ] [   操作数 3   ]</span><br><span class="line">              ↑ 1+0×4         ↑ 1+1×4         ↑ 1+2×4</span><br></pre></td></tr></table></figure>
+
+<p>每个整数占 4 字节，所以第 <code>i</code> 个操作数的起始位置是 <code>1 + i * 4</code>；循环结束后 <code>i</code> 正好等于 <code>opnd_cnt</code>，所以运算符的位置是 <code>1 + opnd_cnt * 4</code>。</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">/* 6. 循环发送整个数据包：个数 1 字节 + n 个操作数 + 运算符 1 字节 */</span></span><br><span class="line"><span class="type">size_t</span> len  = opnd_cnt * <span class="number">4</span> + <span class="number">2</span>;</span><br><span class="line"><span class="type">size_t</span> sent = <span class="number">0</span>;</span><br><span class="line"><span class="type">ssize_t</span> ret;</span><br><span class="line"></span><br><span class="line"><span class="keyword">while</span> (sent &lt; len) &#123;</span><br><span class="line">    ret = write(sock, buffer + sent, len - sent);</span><br><span class="line">    <span class="keyword">if</span> (ret &lt;= <span class="number">0</span>) &#123;</span><br><span class="line">        <span class="built_in">fputs</span>(<span class="string">&quot;write() failed&quot;</span>, <span class="built_in">stderr</span>);</span><br><span class="line">        close(sock);</span><br><span class="line">        <span class="keyword">return</span>;</span><br><span class="line">    &#125;</span><br><span class="line">    sent += (<span class="type">size_t</span>)ret;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="comment">/* 7. 接收 4 字节的结果，同样要循环读 */</span></span><br><span class="line"><span class="type">int</span>    result = <span class="number">0</span>;</span><br><span class="line"><span class="type">size_t</span> received = <span class="number">0</span>;</span><br><span class="line"></span><br><span class="line"><span class="built_in">memset</span>(buffer, <span class="number">0</span>, <span class="keyword">sizeof</span>(buffer));</span><br><span class="line"><span class="keyword">while</span> (received &lt; <span class="number">4</span>) &#123;</span><br><span class="line">    ret = read(sock, buffer + received, <span class="number">4</span> - received);</span><br><span class="line">    <span class="keyword">if</span> (ret &lt;= <span class="number">0</span>) &#123;</span><br><span class="line">        <span class="built_in">fputs</span>(<span class="string">&quot;read() failed&quot;</span>, <span class="built_in">stderr</span>);</span><br><span class="line">        close(sock);</span><br><span class="line">        <span class="keyword">return</span>;</span><br><span class="line">    &#125;</span><br><span class="line">    received += (<span class="type">size_t</span>)ret;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line">result = *(<span class="type">int</span> *)buffer;</span><br><span class="line"><span class="built_in">printf</span>(<span class="string">&quot;Operation result: %d\n&quot;</span>, result);     <span class="comment">/* 别忘了 \n，否则会和下一次输出粘在一起 */</span></span><br><span class="line"></span><br><span class="line">close(sock);</span><br></pre></td></tr></table></figure>
+
+<h3 id="8-4-服务器代码：解析数据包"><a href="#8-4-服务器代码：解析数据包" class="headerlink" title="8.4 服务器代码：解析数据包"></a>8.4 服务器代码：解析数据包</h3><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">int</span>  <span class="title function_">calculate</span><span class="params">(<span class="type">int</span> count, <span class="type">int</span> opnd[], <span class="type">char</span> op)</span>;</span><br><span class="line"></span><br><span class="line"><span class="type">void</span> <span class="title function_">start_server</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="comment">/* ... socket / bind / listen / accept 与之前相同 ... */</span></span><br><span class="line"></span><br><span class="line">    <span class="type">char</span>    buffer[<span class="number">1024</span>] = &#123;<span class="number">0</span>&#125;;</span><br><span class="line">    <span class="type">int</span>     opnd[<span class="number">255</span>] = &#123;<span class="number">0</span>&#125;;</span><br><span class="line">    <span class="type">int</span>     result;</span><br><span class="line">    <span class="type">ssize_t</span> ret;</span><br><span class="line">    <span class="type">ssize_t</span> len;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 1. 先读 1 字节：操作数个数 */</span></span><br><span class="line">    len = read(clnt_sock, buffer, <span class="number">1</span>);</span><br><span class="line">    <span class="keyword">if</span> (len &lt;= <span class="number">0</span>) &#123;</span><br><span class="line">        close(clnt_sock);</span><br><span class="line">        <span class="keyword">return</span>;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 必须转成无符号并 &amp; 0xFF，见下方说明 */</span></span><br><span class="line">    <span class="type">int</span> opnd_cnt = (<span class="type">unsigned</span> <span class="type">char</span>)buffer[<span class="number">0</span>] &amp; <span class="number">0xFF</span>;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 2. 再读 n 个操作数，每个 4 字节 */</span></span><br><span class="line">    <span class="keyword">for</span> (<span class="type">int</span> i = <span class="number">0</span>; i &lt; opnd_cnt; i++) &#123;</span><br><span class="line">        len = read(clnt_sock, buffer + <span class="number">1</span> + i * <span class="number">4</span>, <span class="number">4</span>);</span><br><span class="line">        <span class="keyword">if</span> (len &lt;= <span class="number">0</span>) &#123;</span><br><span class="line">            close(clnt_sock);</span><br><span class="line">            <span class="keyword">return</span>;</span><br><span class="line">        &#125;</span><br><span class="line">        opnd[i] = *(<span class="type">int</span> *)&amp;buffer[<span class="number">1</span> + i * <span class="number">4</span>];</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 3. 最后读 1 字节：运算符 */</span></span><br><span class="line">    <span class="type">char</span> op = <span class="number">0</span>;</span><br><span class="line">    len = read(clnt_sock, &amp;op, <span class="number">1</span>);</span><br><span class="line">    <span class="keyword">if</span> (len &lt;= <span class="number">0</span>) &#123;</span><br><span class="line">        close(clnt_sock);</span><br><span class="line">        <span class="keyword">return</span>;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 4. 计算并回传结果 */</span></span><br><span class="line">    result = calculate(opnd_cnt, opnd, op);</span><br><span class="line">    write(clnt_sock, (<span class="type">char</span> *)&amp;result, <span class="number">4</span>);</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 5. 读 1 个字节，目的是等客户端关闭连接后再关闭套接字 */</span></span><br><span class="line">    read(clnt_sock, buffer, <span class="number">1</span>);</span><br><span class="line">    close(clnt_sock);</span><br><span class="line">    close(serv_sock);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h4 id="为什么要-unsigned-char-buffer-0-0xFF？"><a href="#为什么要-unsigned-char-buffer-0-0xFF？" class="headerlink" title="为什么要 (unsigned char)buffer[0] &amp; 0xFF？"></a>为什么要 <code>(unsigned char)buffer[0] &amp; 0xFF</code>？</h4><p>假设个数是 200，它的十六进制是 <code>0xC8</code>，二进制最高位是 1。如果直接把 <code>char</code> 提升成 <code>int</code>，符号位会往前补 1，变成 <code>0xFFFFFFC8</code>（一个负数），循环就全乱了。加上 <code>&amp; 0xFF</code> 之后，高位的 1 全部清零，结果才是正确的 200。</p>
+<p>另外，<code>&amp;</code> 的优先级比算术运算低，和其他运算混用时记得加括号。</p>
+<h3 id="8-5-计算函数"><a href="#8-5-计算函数" class="headerlink" title="8.5 计算函数"></a>8.5 计算函数</h3><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">int</span> <span class="title function_">calculate</span><span class="params">(<span class="type">int</span> count, <span class="type">int</span> opnd[], <span class="type">char</span> op)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="type">int</span> result = opnd[<span class="number">0</span>];              <span class="comment">/* 用第一个数作为起点 */</span></span><br><span class="line"></span><br><span class="line">    <span class="keyword">for</span> (<span class="type">int</span> i = <span class="number">1</span>; i &lt; count; i++) &#123;</span><br><span class="line">        <span class="keyword">switch</span> (op) &#123;</span><br><span class="line">        <span class="keyword">case</span> <span class="string">&#x27;+&#x27;</span>: result += opnd[i]; <span class="keyword">break</span>;</span><br><span class="line">        <span class="keyword">case</span> <span class="string">&#x27;-&#x27;</span>: result -= opnd[i]; <span class="keyword">break</span>;</span><br><span class="line">        <span class="keyword">case</span> <span class="string">&#x27;*&#x27;</span>: result *= opnd[i]; <span class="keyword">break</span>;</span><br><span class="line">        <span class="keyword">default</span>:  <span class="keyword">return</span> <span class="number">0</span>;            <span class="comment">/* 非法运算符 */</span></span><br><span class="line">        &#125;</span><br><span class="line">    &#125;</span><br><span class="line">    <span class="keyword">return</span> result;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong>课上调出来的 bug</strong>：一开始 <code>result</code> 初始化为 0，乘法算出来永远是 0（0 乘任何数都是 0）。加法、减法用 0 作为起点没问题，乘法必须从第一个操作数开始。改成 <code>result = opnd[0]</code>、循环从 <code>i = 1</code> 开始即可。</p>
+<p><strong>调试技巧</strong>：控制台只会显示当前进程的内容，而这里一个程序分成了服务器进程和客户端进程，所以要<strong>在服务器端把中间结果也打印出来</strong>，两边对照着看，才能判断到底是计算错了还是传输错了。</p>
+<h3 id="8-6-为什么要”多读一个字节”再关闭？"><a href="#8-6-为什么要”多读一个字节”再关闭？" class="headerlink" title="8.6 为什么要”多读一个字节”再关闭？"></a>8.6 为什么要”多读一个字节”再关闭？</h3><p>如果服务器算完立刻关闭套接字，客户端可能还没来得及读结果，就收到连接断开的错误（表现就是 <code>read failed</code>）。所以在关闭之前再 <code>read</code> 一个字节：客户端关闭连接后，这个 <code>read</code> 会立刻返回错误值，服务器此时再关闭就是安全的。</p>
+<hr>
+<h2 id="九、TCP-没有边界与-IO-缓冲（11-10）"><a href="#九、TCP-没有边界与-IO-缓冲（11-10）" class="headerlink" title="九、TCP 没有边界与 IO 缓冲（11.10）"></a>九、TCP 没有边界与 IO 缓冲（11.10）</h2><h3 id="9-1-TCP-的数据没有边界"><a href="#9-1-TCP-的数据没有边界" class="headerlink" title="9.1 TCP 的数据没有边界"></a>9.1 TCP 的数据没有边界</h3><p>TCP 是流式的，就像水管里的水。<strong>你分几次发，和对方分几次收，没有任何对应关系。</strong></p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">发送方：  |—— 发 5 个字节 ——|</span><br><span class="line"></span><br><span class="line">接收方：  可以一次收 5 个</span><br><span class="line">          也可以先收 1 个，再收 3 个，最后收 1 个</span><br></pre></td></tr></table></figure>
+
+<p>上一节的计算器里，发送和接收的节奏就是不一样的：</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>做法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>客户端发送</td>
+<td>把个数、所有操作数、运算符全部装进一个缓冲区，一口气尽量发出去</td>
+</tr>
+<tr>
+<td>服务器接收</td>
+<td>先读 1 字节个数，再循环读 n 次、每次 4 字节，最后读 1 字节运算符</td>
+</tr>
+</tbody></table>
+<p>正因为 TCP 没有边界，<strong>应用程序必须自己定义数据格式</strong>。上一节”1 字节个数 + n × 4 字节 + 1 字节运算符”的结构，就是一个自己设计的数据包。先读到长度，后面要读多少就都能算出来。</p>
+<h3 id="9-2-write-之后数据并没有立刻发出去"><a href="#9-2-write-之后数据并没有立刻发出去" class="headerlink" title="9.2 write 之后数据并没有立刻发出去"></a>9.2 write 之后数据并没有立刻发出去</h3><p>调用 <code>write</code> 返回成功，<strong>只表示数据被放进了输出缓冲区</strong>，并不表示已经送到对方机器。</p>
+<p>例子：连一台上海的服务器，物理传输需要十几到几十毫秒，但 <code>write</code> 几乎一两毫秒就返回了。因为数据只是进了本机缓冲区，然后由底层慢慢地分批发出去。</p>
+<p>同理，调用 <code>read</code> 也<strong>不是直接从网络收数据，而是从输入缓冲区里取数据</strong>。</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line">  发送方程序                              接收方程序</span><br><span class="line">      │                                      │</span><br><span class="line">      │ write()                              │ read()</span><br><span class="line">      ▼                                      ▼</span><br><span class="line">┌──────────────┐    网络    ┌──────────────┐</span><br><span class="line">│  输出缓冲区   │ ────────▶ │  输入缓冲区   │</span><br><span class="line">└──────────────┘            └──────────────┘</span><br><span class="line">        │                          ▲</span><br><span class="line">        └── 底层慢慢往外发 ──────────┘</span><br></pre></td></tr></table></figure>
+
+<p>所以从”发送完成”到”对方程序真正读到”之间<strong>存在延时</strong>，受两个因素影响：</p>
+<ol>
+<li><strong>缓冲区</strong>；</li>
+<li><strong>物理传输速率</strong>（光纤快，同轴电缆慢）。</li>
+</ol>
+<h3 id="9-3-缓冲区是有限的，而且每个套接字各有一份"><a href="#9-3-缓冲区是有限的，而且每个套接字各有一份" class="headerlink" title="9.3 缓冲区是有限的，而且每个套接字各有一份"></a>9.3 缓冲区是有限的，而且每个套接字各有一份</h3><p>网卡里的缓冲区是<strong>硬件</strong>的，出厂时就确定了大小，不能像软件那样随意伸缩。并且<strong>每个套接字都有自己的输入、输出缓冲区</strong>，不是所有连接共用一个。</p>
+<p>用一个夸张的例子说明（假设缓冲区只有 50 字节，要发 512 字节）：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">① 客户端 write(512 字节) → 只能放进去 50 字节，返回 50</span><br><span class="line">② 这 50 字节发往服务器，进入服务器的输入缓冲区（已满）</span><br><span class="line">③ 客户端再次 write(50 字节)，但对方缓冲区满了，返回 0，写不进去</span><br><span class="line">④ 服务器 read() 取走 50 字节，缓冲区腾出空间</span><br><span class="line">⑤ 底层协议通知客户端：&quot;我有空位了&quot;</span><br><span class="line">⑥ 客户端继续发送下一批</span><br><span class="line">……如此往复，像蚂蚁啃大象一样把数据传完</span><br></pre></td></tr></table></figure>
+
+<p>TCP 通过<strong>滑动窗口协议</strong>来协调：接收方告诉发送方”我还能接收多少”，缓冲区快满时就暂停发送，所以 TCP <strong>不会因为缓冲区溢出而丢数据</strong>，但<strong>会影响传输效率</strong>。</p>
+<h3 id="9-4-关闭套接字时，两个缓冲区的表现完全不同"><a href="#9-4-关闭套接字时，两个缓冲区的表现完全不同" class="headerlink" title="9.4 关闭套接字时，两个缓冲区的表现完全不同"></a>9.4 关闭套接字时，两个缓冲区的表现完全不同</h3><table>
+<thead>
+<tr>
+<th>缓冲区</th>
+<th><code>close</code> 之后</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>输出缓冲区</strong></td>
+<td>剩余数据<strong>会继续发送</strong>，不会丢失</td>
+</tr>
+<tr>
+<td><strong>输入缓冲区</strong></td>
+<td><strong>立刻丢弃</strong>里面的数据，不讲情面</td>
+</tr>
+</tbody></table>
+<p>这就解释了上一节的现象：客户端关闭后，服务器那边还会收到连接结束的通知。</p>
+<h3 id="9-5-这对服务器设计意味着什么"><a href="#9-5-这对服务器设计意味着什么" class="headerlink" title="9.5 这对服务器设计意味着什么"></a>9.5 这对服务器设计意味着什么</h3><p>因为输入缓冲区有限，<strong>读的一方必须拼命读</strong>，时刻把缓冲区清空，让对方随时都能写进来。否则对方会不停得到返回值 0，空转浪费时间。</p>
+<p>实际服务器通常是这么设计的：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line">网卡缓冲区</span><br><span class="line">    │  线程 1：只负责读，读到就搬走，不做任何处理</span><br><span class="line">    ▼</span><br><span class="line">用户层缓冲区（从堆上分配，可以很大，如 1MB 或 4096KB）</span><br><span class="line">    │  线程 2：负责解析，把字节流拼成一个完整的数据包</span><br><span class="line">    ▼</span><br><span class="line">数据包队列（list / 队列 / 数组）</span><br><span class="line">    │  工作线程（往往有很多个）：从队列取包并处理</span><br><span class="line">    ▼</span><br><span class="line">  业务处理（例如查数据库，可能耗时数秒）</span><br></pre></td></tr></table></figure>
+
+<ul>
+<li><strong>线程 1</strong> 不做处理，是为了尽快开始下一次读，保证网卡缓冲区不积压；</li>
+<li><strong>线程 2</strong> 负责组包，因为 TCP 没有边界，必须自己拼；</li>
+<li><strong>工作线程有多个</strong>，因为某个线程处理耗时任务被挂起时，其他线程还能继续干活；</li>
+<li><strong>写</strong>的一方则比较”放松”：把数据写进输出缓冲区就行，哪怕随后关闭套接字，数据也会继续发出去。</li>
+</ul>
+<blockquote>
+<p>这一部分现在只需要留个印象。后面讲到服务器设计时，会结合具体代码再加深理解。<strong>很多看起来”莫名其妙”的设计，根本原因就在这个缓冲区上。</strong></p>
+</blockquote>
+<hr>
+<h2 id="十、速查表与易错点"><a href="#十、速查表与易错点" class="headerlink" title="十、速查表与易错点"></a>十、速查表与易错点</h2><h3 id="10-1-TCP-服务端与客户端对照"><a href="#10-1-TCP-服务端与客户端对照" class="headerlink" title="10.1 TCP 服务端与客户端对照"></a>10.1 TCP 服务端与客户端对照</h3><table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>服务器</th>
+<th>客户端</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>创建套接字</td>
+<td><code>socket(PF_INET, SOCK_STREAM, 0)</code></td>
+<td>同左</td>
+</tr>
+<tr>
+<td>绑定地址</td>
+<td><code>bind</code>（必须）</td>
+<td>不需要</td>
+</tr>
+<tr>
+<td>监听</td>
+<td><code>listen</code>（必须，否则 <code>accept</code> 无法工作）</td>
+<td>不需要</td>
+</tr>
+<tr>
+<td>连接</td>
+<td><code>accept</code>（被动等待）</td>
+<td><code>connect</code>（主动发起）</td>
+</tr>
+<tr>
+<td>地址来源</td>
+<td>自己 <code>bind</code> 指定</td>
+<td><code>connect</code> 成功时由内核自动分配</td>
+</tr>
+<tr>
+<td>收发</td>
+<td><code>read</code> &#x2F; <code>write</code></td>
+<td><code>write</code> &#x2F; <code>read</code>（读写相反）</td>
+</tr>
+<tr>
+<td>关闭</td>
+<td><code>close(clnt_sock)</code> + <code>close(serv_sock)</code></td>
+<td><code>close(sock)</code></td>
+</tr>
+</tbody></table>
+<h3 id="10-2-核心函数速查"><a href="#10-2-核心函数速查" class="headerlink" title="10.2 核心函数速查"></a>10.2 核心函数速查</h3><table>
+<thead>
+<tr>
+<th>函数</th>
+<th>作用</th>
+<th>返回值</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>socket</code></td>
+<td>创建套接字</td>
+<td>成功返回描述符，失败 <code>-1</code></td>
+</tr>
+<tr>
+<td><code>bind</code></td>
+<td>给套接字绑定 IP 和端口</td>
+<td>成功 <code>0</code>，失败 <code>-1</code></td>
+</tr>
+<tr>
+<td><code>listen</code></td>
+<td>开始监听，把连接请求放入队列</td>
+<td>成功 <code>0</code>，失败 <code>-1</code></td>
+</tr>
+<tr>
+<td><code>accept</code></td>
+<td>从队列取出一个连接</td>
+<td>成功返回客户端套接字，失败 <code>-1</code></td>
+</tr>
+<tr>
+<td><code>connect</code></td>
+<td>连接服务器</td>
+<td>成功 <code>0</code>，失败 <code>-1</code></td>
+</tr>
+<tr>
+<td><code>read</code></td>
+<td>接收数据（输入）</td>
+<td>实际读取的字节数，<code>0</code> 表示对方关闭，<code>-1</code> 出错</td>
+</tr>
+<tr>
+<td><code>write</code></td>
+<td>发送数据（输出）</td>
+<td>实际写入的字节数，可能小于请求的长度</td>
+</tr>
+<tr>
+<td><code>close</code></td>
+<td>关闭套接字</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<h3 id="10-3-易错点清单"><a href="#10-3-易错点清单" class="headerlink" title="10.3 易错点清单"></a>10.3 易错点清单</h3><ol>
+<li><strong><code>serv_sock</code> 和 <code>clnt_sock</code> 混用</strong>：收发数据必须用 <code>accept</code> 返回的 <code>clnt_sock</code>。</li>
+<li><strong>忘记 <code>listen</code></strong>：没有它，请求队列为空，<code>accept</code> 无法工作。</li>
+<li><strong>客户端填了 <code>INADDR_ANY</code></strong>：客户端要填具体的服务器 IP（本机测试用 <code>127.0.0.1</code>）。</li>
+<li><strong>客户端地址结构体填成了自己的地址</strong>：<code>connect</code> 里填的是<strong>服务器</strong>的地址。</li>
+<li><strong>结构体没有 <code>memset</code> 清零</strong>：残留值可能导致不可预知的问题。</li>
+<li><strong>错误返回前没有 <code>close</code> 已创建的套接字</strong>：资源可能长时间不释放。</li>
+<li><strong><code>write</code> 返回值用 <code>int</code> 接</strong>：返回类型是 <code>ssize_t</code>，否则出现类型警告。</li>
+<li><strong>认为一次 <code>write</code> 就能全部发完</strong>：超过约 1300 字节会分包，必须循环发送。</li>
+<li><strong>读取前不清空缓冲区</strong>：上一次的长数据会残留，导致 <code>strlen</code> 结果偏大、误判发送失败。</li>
+<li><strong><code>fgets</code> 的 <code>&quot;q\n&quot;</code> 陷阱</strong>：回车会被读进字符串，判断退出要比较 <code>&quot;q\n&quot;</code>。</li>
+<li><strong>某客户端出错就关闭整个服务器</strong>：只应 <code>close(clnt_sock)</code>，服务器继续服务。</li>
+<li><strong>忘记 <code>wait</code> 回收子进程</strong>：会产生僵尸进程。</li>
+<li><strong>用 <code>||</code> 连接条件不加括号</strong>：容易因优先级出错。</li>
+<li><strong>把 <code>char</code> 直接当整数用</strong>：最高位为 1 时会被符号扩展成负数，需要 <code>(unsigned char)x &amp; 0xFF</code>。</li>
+<li><strong>打印结果时漏掉 <code>\n</code></strong>：会和下一次输出粘在一起。</li>
+<li><strong>乘法的初始值设为 0</strong>：乘法应以第一个操作数为起点。</li>
+<li><strong>服务器算完立即关闭套接字</strong>：客户端可能来不及读结果，应先等客户端关闭。</li>
+</ol>
+<h3 id="10-4-学习方法"><a href="#10-4-学习方法" class="headerlink" title="10.4 学习方法"></a>10.4 学习方法</h3><ul>
+<li>代码不是背出来的，是顺着流程推出来的。记不住的只是细节，查一下即可，<strong>流程必须清楚</strong>。</li>
+<li>测试没发现问题，不代表没有问题：手动测试很难覆盖”用户闲得无聊”的极端情况。</li>
+<li>遇到 bug 的处理顺序：<strong>发现现象 → 分析代码定位 → 加打印或断点看实际值 → 修复并验证</strong>。</li>
+<li>平时积累的代码要整理好，需要时直接复用，能大幅提升效率。</li>
+</ul>
+</div><div class="article_tags"><span> <i class="yufont icon-tag"></i> 标签: </span></div></article><div class="article-copyright"><p>标题: <a href="/2026/12/12/10.TCP%E5%9B%9E%E5%A3%B0%E6%9C%8D%E5%8A%A1%E5%99%A8%E5%92%8C%E5%AE%A2%E6%88%B7%E7%AB%AF/">TCP内部原理和UDP编程</a></p><p> 链接: <a href="/2026/12/12/10.TCP%E5%9B%9E%E5%A3%B0%E6%9C%8D%E5%8A%A1%E5%99%A8%E5%92%8C%E5%AE%A2%E6%88%B7%E7%AB%AF/">http://example.com/2026/12/12/10.TCP%E5%9B%9E%E5%A3%B0%E6%9C%8D%E5%8A%A1%E5%99%A8%E5%92%8C%E5%AE%A2%E6%88%B7%E7%AB%AF/</a></p><p> 版权声明: 若无特殊标注皆为 FY 原创版权, 转载请以链接形式注明作者及原始出处</p><p>最后编辑时间: 2026-12-12</p></div><div class="page_turning"><a class="page_up" href="/2026/09/28/Linux%E5%AD%A6%E4%B9%A0/"
+  style="background-image:url(/images/1.png)">
+  <div class="inner"><span>上一篇:</span>
+    <p>Linux学习</p>
+  </div>
+</a>
+<a class="page_down" href="javascript:;"
+style="background-image:url(/assets/images/random/8.jpg)">
+<div class="inner"><span>下一篇:</span>
+  <p>已经没有下一篇了</p>
+</div>
+</a>
+</div></div></div><div class="article_sidebar left"><div class="author_sidebar sidebar_container"><div class="author_info"><div class="avatar"><img class="yu13_img_rotate" src="/assets/imgs/avatar.png" alt=""/></div><div class="author_name"><h3><a href="/about">FY</a></h3><p>不断学习，不断提升！</p></div></div><div class="author_data"><ul><li> <div> <span>8</span><p>文章</p></div></li><li> <div> <span>0</span><p>分类</p></div></li><li> <div> <span>0</span><p>标签</p></div></li></ul></div></div><div class="catalogue sidebar_container"><h3 class="sidebar_title"><i class="yufont icon-feiji"></i>目录</h3><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#%E7%AC%AC-11-%E7%AB%A0%EF%BC%9ATCP-%E7%BC%96%E7%A8%8B%E5%85%A5%E9%97%A8-%E2%80%94%E2%80%94-%E4%BB%8E%E7%AC%AC%E4%B8%80%E4%B8%AA%E6%9C%8D%E5%8A%A1%E5%99%A8%E5%88%B0%E2%80%9D%E4%BA%91%E8%AE%A1%E7%AE%97%E2%80%9D"><span class="toc-number">1.</span> <span class="toc-text">第 11 章：TCP 编程入门 —— 从第一个服务器到”云计算”</span></a><ol class="toc-child"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%9B%AE%E5%BD%95"><span class="toc-number">1.1.</span> <span class="toc-text">目录</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E5%85%88%E6%90%9E%E6%87%82-TCP-IP-%E5%8D%8F%E8%AE%AE%E6%A0%88%EF%BC%8811-1%EF%BC%89"><span class="toc-number">1.2.</span> <span class="toc-text">一、先搞懂 TCP&#x2F;IP 协议栈（11.1）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#1-1-%E4%B8%BA%E4%BB%80%E4%B9%88%E5%AD%A6-C-%E8%A6%81%E6%87%82%E5%BA%95%E5%B1%82"><span class="toc-number">1.2.1.</span> <span class="toc-text">1.1 为什么学 C++ 要懂底层</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#1-2-TCP-%E4%B8%8E-UDP-%E6%98%AF%E4%BB%80%E4%B9%88%E5%85%B3%E7%B3%BB"><span class="toc-number">1.2.2.</span> <span class="toc-text">1.2 TCP 与 UDP 是什么关系</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#1-3-%E2%80%9C%E6%B5%81%E2%80%9D%E6%98%AF%E4%BB%80%E4%B9%88%E6%84%8F%E6%80%9D"><span class="toc-number">1.2.3.</span> <span class="toc-text">1.3 “流”是什么意思</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#1-4-%E5%9B%9B%E5%B1%82%E5%8D%8F%E8%AE%AE%E6%A0%88"><span class="toc-number">1.2.4.</span> <span class="toc-text">1.4 四层协议栈</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81%E7%AC%AC%E4%B8%80%E4%B8%AA-TCP-%E6%9C%8D%E5%8A%A1%E5%99%A8%EF%BC%8811-2%EF%BC%89"><span class="toc-number">1.3.</span> <span class="toc-text">二、第一个 TCP 服务器（11.2）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#2-1-%E6%9C%8D%E5%8A%A1%E5%99%A8%E7%AB%AF%E7%9A%84%E4%BA%94%E6%AD%A5%E6%B5%81%E7%A8%8B"><span class="toc-number">1.3.1.</span> <span class="toc-text">2.1 服务器端的五步流程</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-2-%E4%BB%A3%E7%A0%81"><span class="toc-number">1.3.2.</span> <span class="toc-text">2.2 代码</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-3-%E5%85%B3%E9%94%AE%E7%BB%86%E8%8A%82"><span class="toc-number">1.3.3.</span> <span class="toc-text">2.3 关键细节</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81connect-%E5%87%BD%E6%95%B0%E4%B8%8E%E5%AE%A2%E6%88%B7%E7%AB%AF%E7%9A%84%E5%9C%B0%E5%9D%80%EF%BC%8811-3%EF%BC%89"><span class="toc-number">1.4.</span> <span class="toc-text">三、connect 函数与客户端的地址（11.3）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#3-1-connect-%E5%87%BD%E6%95%B0"><span class="toc-number">1.4.1.</span> <span class="toc-text">3.1 connect 函数</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-2-%E5%AE%A2%E6%88%B7%E7%AB%AF%E7%9A%84%E5%9C%B0%E5%9D%80%E5%9C%A8%E5%93%AA%E9%87%8C%EF%BC%9F"><span class="toc-number">1.4.2.</span> <span class="toc-text">3.2 客户端的地址在哪里？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-3-connect-%E5%A4%B1%E8%B4%A5%E7%9A%84%E4%B8%A4%E7%A7%8D%E5%B8%B8%E8%A7%81%E5%8E%9F%E5%9B%A0"><span class="toc-number">1.4.3.</span> <span class="toc-text">3.3 connect 失败的两种常见原因</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-4-%E5%AE%A2%E6%88%B7%E7%AB%AF%E8%87%AA%E5%8A%A8%E5%88%86%E9%85%8D%E7%9A%84%E7%AB%AF%E5%8F%A3%E8%8C%83%E5%9B%B4"><span class="toc-number">1.4.4.</span> <span class="toc-text">3.4 客户端自动分配的端口范围</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-5-%E5%AE%A2%E6%88%B7%E7%AB%AF%E7%9A%84%E6%B5%81%E7%A8%8B"><span class="toc-number">1.4.5.</span> <span class="toc-text">3.5 客户端的流程</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81%E7%AC%AC%E4%B8%80%E4%B8%AA-TCP-%E5%AE%A2%E6%88%B7%E7%AB%AF-fork-%E8%81%94%E8%B0%83%EF%BC%8811-4%EF%BC%89"><span class="toc-number">1.5.</span> <span class="toc-text">四、第一个 TCP 客户端 + fork 联调（11.4）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#4-1-%E4%B8%A4%E8%BE%B9%E7%9A%84%E8%B0%83%E7%94%A8%E6%97%B6%E6%9C%BA%E8%A6%81%E5%AF%B9%E5%BA%94"><span class="toc-number">1.5.1.</span> <span class="toc-text">4.1 两边的调用时机要对应</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-2-%E6%80%8E%E4%B9%88%E8%AE%A9%E6%9C%8D%E5%8A%A1%E5%99%A8%E5%92%8C%E5%AE%A2%E6%88%B7%E7%AB%AF%E5%90%8C%E6%97%B6%E8%BF%90%E8%A1%8C%EF%BC%9F"><span class="toc-number">1.5.2.</span> <span class="toc-text">4.2 怎么让服务器和客户端同时运行？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-3-%E5%AE%A2%E6%88%B7%E7%AB%AF%E4%BB%A3%E7%A0%81"><span class="toc-number">1.5.3.</span> <span class="toc-text">4.3 客户端代码</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-4-%E8%81%94%E8%B0%83%E4%B8%AD%E8%B8%A9%E7%9A%84%E5%9D%91"><span class="toc-number">1.5.4.</span> <span class="toc-text">4.4 联调中踩的坑</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-5-%E4%B8%80%E4%B8%AA%E5%BB%B6%E4%BC%B8%EF%BC%9A%E5%A5%97%E6%8E%A5%E5%AD%97%E4%B9%9F%E8%83%BD%E5%81%9A%E8%BF%9B%E7%A8%8B%E9%97%B4%E9%80%9A%E4%BF%A1"><span class="toc-number">1.5.5.</span> <span class="toc-text">4.5 一个延伸：套接字也能做进程间通信</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81%E8%BF%AD%E4%BB%A3%E6%9C%8D%E5%8A%A1%E5%99%A8%EF%BC%9A%E4%B8%80%E6%AC%A1%E6%9C%8D%E5%8A%A1%E5%A4%9A%E4%B8%AA%E5%AE%A2%E6%88%B7%E7%AB%AF%EF%BC%8811-5%EF%BC%89"><span class="toc-number">1.6.</span> <span class="toc-text">五、迭代服务器：一次服务多个客户端（11.5）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#5-1-%E5%8E%9F%E5%A7%8B%E7%89%88%E6%9C%AC%E7%9A%84%E9%97%AE%E9%A2%98"><span class="toc-number">1.6.1.</span> <span class="toc-text">5.1 原始版本的问题</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-2-%E6%94%B9%E8%BF%9B%E6%80%9D%E8%B7%AF%EF%BC%9A%E5%8A%A0%E4%B8%80%E4%B8%AA-while"><span class="toc-number">1.6.2.</span> <span class="toc-text">5.2 改进思路：加一个 while</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-3-%E6%B5%8B%E8%AF%95%E7%BB%93%E6%9E%9C"><span class="toc-number">1.6.3.</span> <span class="toc-text">5.3 测试结果</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-4-%E9%81%97%E7%95%99%E9%97%AE%E9%A2%98"><span class="toc-number">1.6.4.</span> <span class="toc-text">5.4 遗留问题</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81%E5%9B%9E%E5%A3%B0%E6%9C%8D%E5%8A%A1%E5%99%A8%EF%BC%9A%E5%8A%A0%E4%B8%8A%E4%BA%A4%E4%BA%92%EF%BC%8811-6%EF%BC%89"><span class="toc-number">1.7.</span> <span class="toc-text">六、回声服务器：加上交互（11.6）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#6-1-%E5%AE%A2%E6%88%B7%E7%AB%AF%EF%BC%9A%E4%BB%8E%E9%94%AE%E7%9B%98%E8%AF%BB%E5%8F%96%E8%BE%93%E5%85%A5"><span class="toc-number">1.7.1.</span> <span class="toc-text">6.1 客户端：从键盘读取输入</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#6-2-%E6%9C%8D%E5%8A%A1%E5%99%A8%EF%BC%9A%E9%99%90%E6%AC%A1%E6%9C%8D%E5%8A%A1-%E6%8C%81%E7%BB%AD%E5%9B%9E%E5%A3%B0"><span class="toc-number">1.7.2.</span> <span class="toc-text">6.2 服务器：限次服务 + 持续回声</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#6-3-%E5%AE%9E%E9%99%85%E8%BF%90%E8%A1%8C%E6%9A%B4%E9%9C%B2%E7%9A%84-bug%EF%BC%9A%E7%BC%93%E5%86%B2%E5%8C%BA%E6%AE%8B%E7%95%99"><span class="toc-number">1.7.3.</span> <span class="toc-text">6.3 实际运行暴露的 bug：缓冲区残留</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#6-4-%E8%AF%BE%E5%90%8E%E4%BD%9C%E4%B8%9A%EF%BC%9Aread-%E5%A4%B1%E8%B4%A5%E6%97%B6%E8%AF%A5%E5%85%B3%E8%B0%81%EF%BC%9F"><span class="toc-number">1.7.4.</span> <span class="toc-text">6.4 课后作业：read 失败时该关谁？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#6-5-%E5%85%B3%E4%BA%8E%E6%97%A0%E9%99%90%E5%BE%AA%E7%8E%AF"><span class="toc-number">1.7.5.</span> <span class="toc-text">6.5 关于无限循环</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%83%E3%80%81%E4%B8%80%E4%B8%AA%E5%AD%97%E8%8A%82%E9%83%BD%E4%B8%8D%E8%83%BD%E5%B0%91%EF%BC%9A%E5%BE%AA%E7%8E%AF%E6%94%B6%E5%8F%91%EF%BC%8811-7%EF%BC%89"><span class="toc-number">1.8.</span> <span class="toc-text">七、一个字节都不能少：循环收发（11.7）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#7-1-%E4%B8%80%E4%B8%AA%E6%83%B3%E5%BD%93%E7%84%B6%E7%9A%84%E9%94%99%E8%AF%AF%E5%81%87%E8%AE%BE"><span class="toc-number">1.8.1.</span> <span class="toc-text">7.1 一个想当然的错误假设</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-2-%E6%AD%A3%E7%A1%AE%E5%86%99%E6%B3%95%EF%BC%9A%E5%BE%AA%E7%8E%AF%E5%86%99%EF%BC%8C%E7%9B%B4%E5%88%B0%E5%86%99%E5%AE%8C"><span class="toc-number">1.8.2.</span> <span class="toc-text">7.2 正确写法：循环写，直到写完</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-3-%E5%BE%AA%E7%8E%AF%E8%AF%BB%EF%BC%8C%E7%9B%B4%E5%88%B0%E8%AF%BB%E5%A4%9F"><span class="toc-number">1.8.3.</span> <span class="toc-text">7.3 循环读，直到读够</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-4-%E4%B8%BA%E4%BB%80%E4%B9%88%E6%9C%8D%E5%8A%A1%E5%99%A8%E5%8F%8D%E8%80%8C%E4%B8%8D%E7%94%A8%E8%BF%99%E4%B9%88%E5%86%99%EF%BC%9F"><span class="toc-number">1.8.4.</span> <span class="toc-text">7.4 为什么服务器反而不用这么写？</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-5-%E5%A5%97%E6%8E%A5%E5%AD%97%E5%87%BA%E9%94%99%E5%90%8E%E7%9A%84%E4%B8%A4%E7%A7%8D%E5%A4%84%E7%90%86%E6%96%B9%E5%BC%8F"><span class="toc-number">1.8.5.</span> <span class="toc-text">7.5 套接字出错后的两种处理方式</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AB%E3%80%81%E8%87%AA%E5%B7%B1%E8%AE%BE%E8%AE%A1%E6%95%B0%E6%8D%AE%E5%8C%85%EF%BC%9A%E4%BA%91%E7%AB%AF%E8%AE%A1%E7%AE%97%E5%99%A8%EF%BC%8811-8%E3%80%8111-9%EF%BC%89"><span class="toc-number">1.9.</span> <span class="toc-text">八、自己设计数据包：云端计算器（11.8、11.9）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#8-1-%E4%BB%80%E4%B9%88%E6%98%AF%E2%80%9D%E4%BA%91%E8%AE%A1%E7%AE%97%E2%80%9D"><span class="toc-number">1.9.1.</span> <span class="toc-text">8.1 什么是”云计算”</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#8-2-%E7%BA%A6%E5%AE%9A%E6%95%B0%E6%8D%AE%E6%A0%BC%E5%BC%8F%EF%BC%88%E5%8D%8F%E8%AE%AE%EF%BC%89"><span class="toc-number">1.9.2.</span> <span class="toc-text">8.2 约定数据格式（协议）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#8-3-%E5%AE%A2%E6%88%B7%E7%AB%AF%E4%BB%A3%E7%A0%81"><span class="toc-number">1.9.3.</span> <span class="toc-text">8.3 客户端代码</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#8-4-%E6%9C%8D%E5%8A%A1%E5%99%A8%E4%BB%A3%E7%A0%81%EF%BC%9A%E8%A7%A3%E6%9E%90%E6%95%B0%E6%8D%AE%E5%8C%85"><span class="toc-number">1.9.4.</span> <span class="toc-text">8.4 服务器代码：解析数据包</span></a><ol class="toc-child"><li class="toc-item toc-level-4"><a class="toc-link" href="#%E4%B8%BA%E4%BB%80%E4%B9%88%E8%A6%81-unsigned-char-buffer-0-0xFF%EF%BC%9F"><span class="toc-number">1.9.4.1.</span> <span class="toc-text">为什么要 (unsigned char)buffer[0] &amp; 0xFF？</span></a></li></ol></li><li class="toc-item toc-level-3"><a class="toc-link" href="#8-5-%E8%AE%A1%E7%AE%97%E5%87%BD%E6%95%B0"><span class="toc-number">1.9.5.</span> <span class="toc-text">8.5 计算函数</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#8-6-%E4%B8%BA%E4%BB%80%E4%B9%88%E8%A6%81%E2%80%9D%E5%A4%9A%E8%AF%BB%E4%B8%80%E4%B8%AA%E5%AD%97%E8%8A%82%E2%80%9D%E5%86%8D%E5%85%B3%E9%97%AD%EF%BC%9F"><span class="toc-number">1.9.6.</span> <span class="toc-text">8.6 为什么要”多读一个字节”再关闭？</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B9%9D%E3%80%81TCP-%E6%B2%A1%E6%9C%89%E8%BE%B9%E7%95%8C%E4%B8%8E-IO-%E7%BC%93%E5%86%B2%EF%BC%8811-10%EF%BC%89"><span class="toc-number">1.10.</span> <span class="toc-text">九、TCP 没有边界与 IO 缓冲（11.10）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#9-1-TCP-%E7%9A%84%E6%95%B0%E6%8D%AE%E6%B2%A1%E6%9C%89%E8%BE%B9%E7%95%8C"><span class="toc-number">1.10.1.</span> <span class="toc-text">9.1 TCP 的数据没有边界</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#9-2-write-%E4%B9%8B%E5%90%8E%E6%95%B0%E6%8D%AE%E5%B9%B6%E6%B2%A1%E6%9C%89%E7%AB%8B%E5%88%BB%E5%8F%91%E5%87%BA%E5%8E%BB"><span class="toc-number">1.10.2.</span> <span class="toc-text">9.2 write 之后数据并没有立刻发出去</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#9-3-%E7%BC%93%E5%86%B2%E5%8C%BA%E6%98%AF%E6%9C%89%E9%99%90%E7%9A%84%EF%BC%8C%E8%80%8C%E4%B8%94%E6%AF%8F%E4%B8%AA%E5%A5%97%E6%8E%A5%E5%AD%97%E5%90%84%E6%9C%89%E4%B8%80%E4%BB%BD"><span class="toc-number">1.10.3.</span> <span class="toc-text">9.3 缓冲区是有限的，而且每个套接字各有一份</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#9-4-%E5%85%B3%E9%97%AD%E5%A5%97%E6%8E%A5%E5%AD%97%E6%97%B6%EF%BC%8C%E4%B8%A4%E4%B8%AA%E7%BC%93%E5%86%B2%E5%8C%BA%E7%9A%84%E8%A1%A8%E7%8E%B0%E5%AE%8C%E5%85%A8%E4%B8%8D%E5%90%8C"><span class="toc-number">1.10.4.</span> <span class="toc-text">9.4 关闭套接字时，两个缓冲区的表现完全不同</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#9-5-%E8%BF%99%E5%AF%B9%E6%9C%8D%E5%8A%A1%E5%99%A8%E8%AE%BE%E8%AE%A1%E6%84%8F%E5%91%B3%E7%9D%80%E4%BB%80%E4%B9%88"><span class="toc-number">1.10.5.</span> <span class="toc-text">9.5 这对服务器设计意味着什么</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E3%80%81%E9%80%9F%E6%9F%A5%E8%A1%A8%E4%B8%8E%E6%98%93%E9%94%99%E7%82%B9"><span class="toc-number">1.11.</span> <span class="toc-text">十、速查表与易错点</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#10-1-TCP-%E6%9C%8D%E5%8A%A1%E7%AB%AF%E4%B8%8E%E5%AE%A2%E6%88%B7%E7%AB%AF%E5%AF%B9%E7%85%A7"><span class="toc-number">1.11.1.</span> <span class="toc-text">10.1 TCP 服务端与客户端对照</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#10-2-%E6%A0%B8%E5%BF%83%E5%87%BD%E6%95%B0%E9%80%9F%E6%9F%A5"><span class="toc-number">1.11.2.</span> <span class="toc-text">10.2 核心函数速查</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#10-3-%E6%98%93%E9%94%99%E7%82%B9%E6%B8%85%E5%8D%95"><span class="toc-number">1.11.3.</span> <span class="toc-text">10.3 易错点清单</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#10-4-%E5%AD%A6%E4%B9%A0%E6%96%B9%E6%B3%95"><span class="toc-number">1.11.4.</span> <span class="toc-text">10.4 学习方法</span></a></li></ol></li></ol></li></ol></div><div class="sidebar_tags sidebar_container"><h3 class="sidebar_title"><i class="yufont icon-24gl-folderOpen"></i>分类</h3><div class="archive_lists"><ul class="category-list"></ul></div></div><div class="sidebar_tags sidebar_container"><h3 class="sidebar_title"><i class="yufont icon-tag"></i>标签</h3></div></div></div><footer class="footer"> <div class="footer_bottom"><div class="footer_box"><div class="copy"><span>主题</span><a target="_blank" rel="noopener" href="https://hexo.io/zh-cn">Hexo</a><span>模板</span><a href="/">Hexo</a></div><div class="copy"><span>© 2022<a href="/">Hexo</a>鲁ICP备2022003990号</span></div></div></div></footer><script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.1/jquery.min.js"> </script><script src="/assets/lib/prettify/prettify.js"> </script><script src="/assets/lib/fancybox/fancybox.js"> </script><script src="/assets/js/app.js"> </script></div></body></html>
