@@ -1,0 +1,906 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"><link rel="shortcut icon" href="/assets/imgs/favicon.ico" type="image/x-icon"><title>9.进程控制 | Hexo</title><meta name="keywords" content=""><link rel="stylesheet" href="https://fastly.jsdelivr.net/npm/@fortawesome/fontawesome-free@latest/css/all.min.css"><link rel="stylesheet" href="https://at.alicdn.com/t/c/font_3435803_wadmwlqwhps.css"><link rel="stylesheet" href="/style/index.css"><link rel="stylesheet" href="/assets/lib/prettify/prettify.css"><link rel="stylesheet" href="/assets/lib/fancybox/fancybox.css"><meta name="generator" content="Hexo 8.1.2"></head><body><div id="app"><header class="header yu13_p_30" id="header"><div class="header_left"><h1 class="yu13_logo"><a id="logo" href="/">Hexo</a></h1></div><div class="header_right"><div class="header_search yu13_cursor yu13_hover" id="search"><i class="yufont icon-sousuo"></i></div><div class="line yu13_p_10"></div><nav class="header_nav"><ul class="nav"><li class="menu_nav"><a href="/"><i class="fas"></i><span> 首页</span></a></li><li class="menu_nav"><a href="/archives"><i class="fas"></i><span> 归档</span></a></li><li class="menu_nav"><a href="/categorys"><i class="fas"></i><span> 分类</span></a></li><li class="menu_nav"><a href="/tags"><i class="fas"></i><span> 标签</span></a></li><li class="menu_nav"><a href="/links"><i class="fas"></i><span> 友情链接</span></a></li></ul></nav></div></header><div class="article_topbg" style="background-image: url('/assets/imgs/top_bg.jpg')"><div class="topbg_container"><h1 class="title">9.进程控制</h1><div class="info"><div class="article_meta"><div class="left"><span class="avatar"><img class="yu13_img_rotate" src="/assets/imgs/avatar.png" alt=""/><a href="/about">FY</a></span><span><i class="yufont icon-yingyong"></i><span>暂无分类</span></span><span><i class="yufont icon-rili"></i>2026-12-13</span></div></div></div></div></div><div class="container log_container clearfix"><div class="article_content left"> <div class="article_main"><article class="content"><div class="content_text article_text"> <h1 id="第-11-章：进程控制-——-创建、结束、跳转、回收"><a href="#第-11-章：进程控制-——-创建、结束、跳转、回收" class="headerlink" title="第 11 章：进程控制 —— 创建、结束、跳转、回收"></a>第 11 章：进程控制 —— 创建、结束、跳转、回收</h1><blockquote>
+<p>整理自第 11.1 ～ 11.7 课（讲师：冯老师）。<br>代码按老师课堂讲解的思路还原，并修正了转写中的同音错字（”紫禁城”→”子进程”、”weight”→”wait”、”红”→”宏”、”主识编码”→”组 ID”等）。<br>老师反复强调的一句话：<strong>程序最怕的不是慢，而是不可控。</strong></p>
+</blockquote>
+<hr>
+<h2 id="目录"><a href="#目录" class="headerlink" title="目录"></a>目录</h2><ul>
+<li><a href="#%E4%B8%80%E8%BF%9B%E7%A8%8B%E6%98%AF%E4%BB%80%E4%B9%88%E4%B8%8E%E8%BF%9B%E7%A8%8B%E6%8E%A7%E5%88%B6%E5%9C%B0%E5%9B%BE111">一、进程是什么与进程控制地图（11.1）</a></li>
+<li><a href="#%E4%BA%8Cexec-%E5%AE%B6%E6%97%8F%E4%B8%8E-fork%E5%90%AF%E5%8A%A8%E6%96%B0%E8%BF%9B%E7%A8%8B112">二、exec 家族与 fork：启动新进程（11.2）</a></li>
+<li><a href="#%E4%B8%89%E7%BB%93%E6%9D%9F%E8%BF%9B%E7%A8%8B%E7%9A%84%E5%85%AD%E7%A7%8D%E6%96%B9%E5%BC%8F113">三、结束进程的六种方式（11.3）</a></li>
+<li><a href="#%E5%9B%9Bsetjmp-%E4%B8%8E-longjmp%E7%BB%99%E7%A8%8B%E5%BA%8F%E5%AD%98%E4%B8%AA%E6%A1%A3114">四、setjmp 与 longjmp：给程序存个档（11.4）</a></li>
+<li><a href="#%E4%BA%94%E6%9F%A5%E7%9C%8B%E8%BF%9B%E7%A8%8B%E7%9A%84%E8%BA%AB%E4%BB%BD%E4%BF%A1%E6%81%AF115">五、查看进程的身份信息（11.5）</a></li>
+<li><a href="#%E5%85%AD%E4%BF%AE%E6%94%B9%E8%BF%9B%E7%A8%8B%E7%9A%84%E7%BB%84%E4%B8%8E%E4%BC%98%E5%85%88%E7%BA%A7116">六、修改进程的组与优先级（11.6）</a></li>
+<li><a href="#%E4%B8%83systemwait-%E4%B8%8E-waitpid117">七、system、wait 与 waitpid（11.7）</a></li>
+<li><a href="#%E5%85%AB%E9%80%9F%E6%9F%A5%E8%A1%A8%E4%B8%8E%E6%98%93%E9%94%99%E7%82%B9">八、速查表与易错点</a></li>
+</ul>
+<hr>
+<h2 id="一、进程是什么与进程控制地图（11-1）"><a href="#一、进程是什么与进程控制地图（11-1）" class="headerlink" title="一、进程是什么与进程控制地图（11.1）"></a>一、进程是什么与进程控制地图（11.1）</h2><h3 id="1-1-一句话理解进程"><a href="#1-1-一句话理解进程" class="headerlink" title="1.1 一句话理解进程"></a>1.1 一句话理解进程</h3><p>把电脑想象成一家工厂，<strong>进程就是工厂里一个个独立的车间</strong>。每个车间有自己的原材料（内存）、自己的工人（线程）、自己的编号（进程号）。操作系统这个”厂长”每天做的事，就是决定哪个车间先用机器、哪个车间先歇着。</p>
+<p>老师给出的定义：<strong>进程是操作系统进行调度的最小单位</strong>。一个进程在任何时刻只可能处于这几种状态之一：</p>
+<table>
+<thead>
+<tr>
+<th>状态</th>
+<th>通俗解释</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>运行</td>
+<td>正在占用 CPU 干活</td>
+</tr>
+<tr>
+<td>休眠 &#x2F; 挂起</td>
+<td>在等某件事，比如等键盘输入、等网络数据、自己调了 <code>sleep</code></td>
+</tr>
+<tr>
+<td>暂停</td>
+<td>被信号叫停，比如 <code>Ctrl+Z</code></td>
+</tr>
+<tr>
+<td>结束</td>
+<td>活干完了，或者出事崩了</td>
+</tr>
+</tbody></table>
+<p>进程下面可以有多个线程，进程状态变化时，里面的线程会跟着一起变。</p>
+<h3 id="1-2-进程控制函数一共分六类"><a href="#1-2-进程控制函数一共分六类" class="headerlink" title="1.2 进程控制函数一共分六类"></a>1.2 进程控制函数一共分六类</h3><p>这一章的函数看着很多，其实只做六件事，记住这张地图就不会迷路：</p>
+<table>
+<thead>
+<tr>
+<th>分类</th>
+<th>要解决的问题</th>
+<th>代表函数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>启动</td>
+<td>怎么跑起一个新程序</td>
+<td><code>exec</code> 系列、<code>fork</code></td>
+</tr>
+<tr>
+<td>结束</td>
+<td>怎么让进程收工</td>
+<td><code>exit</code>、<code>_exit</code>、<code>abort</code>、<code>assert</code>、<code>atexit</code>、<code>on_exit</code></td>
+</tr>
+<tr>
+<td>跳转</td>
+<td>出错了能不能”回到过去”</td>
+<td><code>setjmp</code>、<code>longjmp</code>、<code>sigsetjmp</code>、<code>siglongjmp</code></td>
+</tr>
+<tr>
+<td>信号</td>
+<td>出事了程序要有反应</td>
+<td><code>signal</code>、<code>sigaction</code></td>
+</tr>
+<tr>
+<td>信息</td>
+<td>我是谁、我爸是谁、我排第几</td>
+<td><code>getpid</code>、<code>getppid</code>、<code>getpgrp</code>、<code>getpriority</code></td>
+</tr>
+<tr>
+<td>回收</td>
+<td>孩子干完了要收尸</td>
+<td><code>wait</code>、<code>waitpid</code></td>
+</tr>
+</tbody></table>
+<h3 id="1-3-三个最容易混淆的点"><a href="#1-3-三个最容易混淆的点" class="headerlink" title="1.3 三个最容易混淆的点"></a>1.3 三个最容易混淆的点</h3><p><strong>① <code>exec</code> 不创建进程，<code>fork</code> 才创建。</strong></p>
+<ul>
+<li><code>exec</code> 像”换节目不换舞台”：当前这个进程还在，但里面的代码被你指定的新程序整体替换掉了。</li>
+<li><code>fork</code> 像”分身术”：复制出一个几乎一模一样的新进程。</li>
+<li>所以标准用法是两步走：先 <code>fork</code> 出一个子进程，再在子进程里 <code>exec</code>，把它换成想运行的程序。你在命令行里敲的每一条命令，shell 基本都是这么启动的。</li>
+</ul>
+<p><strong>② <code>exit</code> 和 <code>_exit</code> 差一个下划线，差别很大。</strong></p>
+<ul>
+<li><code>exit</code>：正常结束，会先执行用 <code>atexit</code> &#x2F; <code>on_exit</code> 登记好的”收尾函数”，再退出。</li>
+<li><code>_exit</code>：直接走人，什么都不管，收尾函数一个都不执行。</li>
+<li>老师建议：<strong>想正常结束就用 <code>exit</code>。</strong></li>
+</ul>
+<p><strong>③ 所有子进程都必须被 <code>wait</code>。</strong></p>
+<p>父进程如果不回收已经结束的子进程，子进程就会变成僵尸进程，一直占着进程号。只有守护进程这类特殊角色可以例外。另外，在逆向和注入中也要靠 <code>wait</code> 观察目标进程的状态，再决定下一步怎么做。</p>
+<hr>
+<h2 id="二、exec-家族与-fork：启动新进程（11-2）"><a href="#二、exec-家族与-fork：启动新进程（11-2）" class="headerlink" title="二、exec 家族与 fork：启动新进程（11.2）"></a>二、exec 家族与 fork：启动新进程（11.2）</h2><h3 id="2-1-exec-的函数名是”拼”出来的"><a href="#2-1-exec-的函数名是”拼”出来的" class="headerlink" title="2.1 exec 的函数名是”拼”出来的"></a>2.1 exec 的函数名是”拼”出来的</h3><p><code>exec</code> 系列一共六个函数，名字由四类后缀组合而成，看懂后缀就看懂了函数：</p>
+<table>
+<thead>
+<tr>
+<th>后缀</th>
+<th>含义</th>
+<th>通俗解释</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>l</code></td>
+<td>list，参数一个一个列出来</td>
+<td>像点名一样，一个一个报</td>
+</tr>
+<tr>
+<td><code>v</code></td>
+<td>vector，参数放在数组里</td>
+<td>把参数装进一个数组整体交过去</td>
+</tr>
+<tr>
+<td><code>p</code></td>
+<td>path，去 <code>PATH</code> 里找程序</td>
+<td>只写命令名就行，不用写完整路径</td>
+</tr>
+<tr>
+<td><code>e</code></td>
+<td>environment，自己指定环境变量</td>
+<td>给新程序配一份自己的”环境清单”</td>
+</tr>
+</tbody></table>
+<table>
+<thead>
+<tr>
+<th>函数</th>
+<th>参数形式</th>
+<th>找程序的方式</th>
+<th>环境变量</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>execl</code></td>
+<td>逐个列出</td>
+<td>必须写路径</td>
+<td>继承当前的</td>
+</tr>
+<tr>
+<td><code>execlp</code></td>
+<td>逐个列出</td>
+<td>查 <code>PATH</code></td>
+<td>继承当前的</td>
+</tr>
+<tr>
+<td><code>execle</code></td>
+<td>逐个列出</td>
+<td>必须写路径</td>
+<td>自己传</td>
+</tr>
+<tr>
+<td><code>execv</code></td>
+<td>数组</td>
+<td>必须写路径</td>
+<td>继承当前的</td>
+</tr>
+<tr>
+<td><code>execvp</code></td>
+<td>数组</td>
+<td>查 <code>PATH</code></td>
+<td>继承当前的</td>
+</tr>
+<tr>
+<td><code>execve</code></td>
+<td>数组</td>
+<td>必须写路径</td>
+<td>自己传</td>
+</tr>
+</tbody></table>
+<p><strong>两条硬性规定：</strong></p>
+<ul>
+<li>用 <code>l</code> 系列：最后一个参数必须是 <code>(char *)NULL</code>，表示”参数到这儿就结束了”。</li>
+<li>用 <code>v</code> 系列：参数数组的最后一个元素必须是 <code>NULL</code>。</li>
+</ul>
+<p>原因很简单：程序解析参数时是数到一个空指针才停，没有这个”句号”，它就会继续把后面的垃圾内容当成参数。</p>
+<h3 id="2-2-课堂踩坑：第一个参数必须写命令自己"><a href="#2-2-课堂踩坑：第一个参数必须写命令自己" class="headerlink" title="2.2 课堂踩坑：第一个参数必须写命令自己"></a>2.2 课堂踩坑：第一个参数必须写命令自己</h3><p>老师先写了下面这种写法，结果 <code>ls -l</code> 没有输出详细信息：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">/* 错误写法：少了 &quot;ls&quot; */</span></span><br><span class="line">execl(<span class="string">&quot;/bin/ls&quot;</span>, <span class="string">&quot;-l&quot;</span>, (<span class="type">char</span> *)<span class="literal">NULL</span>);</span><br></pre></td></tr></table></figure>
+
+<p>原因在于 <code>argv[0]</code>。<code>main</code> 函数的参数是这样定义的：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">int</span> argc, <span class="type">char</span> *argv[])</span></span><br></pre></td></tr></table></figure>
+
+<p>其中 <code>argv[0]</code> 按约定存放的是<strong>程序自己的名字</strong>。上面的写法把 <code>&quot;-l&quot;</code> 当成了 <code>argv[0]</code>，于是 <code>ls</code> 认为：我叫 <code>&quot;-l&quot;</code>，并且没有任何选项，自然只输出普通列表。</p>
+<p>正确写法：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;unistd.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="comment">/* 第 1 个参数：程序在哪；第 2 个参数：argv[0]，必须写命令自己 */</span></span><br><span class="line">    execl(<span class="string">&quot;/bin/ls&quot;</span>, <span class="string">&quot;ls&quot;</span>, <span class="string">&quot;-l&quot;</span>, (<span class="type">char</span> *)<span class="literal">NULL</span>);</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 只有 exec 失败时，才会执行到这里 */</span></span><br><span class="line">    perror(<span class="string">&quot;execl&quot;</span>);</span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h3 id="2-3-fork：唯一一个”返回两次”的函数"><a href="#2-3-fork：唯一一个”返回两次”的函数" class="headerlink" title="2.3 fork：唯一一个”返回两次”的函数"></a>2.3 fork：唯一一个”返回两次”的函数</h3><p><code>fork</code> 调用一次，之后会有两个进程各自从这一行往下走，所以它会返回两次，并且两次的返回值不同：</p>
+<table>
+<thead>
+<tr>
+<th>返回值</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>&gt; 0</code></td>
+<td>当前在<strong>父进程</strong>里，这个值就是子进程的进程号</td>
+</tr>
+<tr>
+<td><code>= 0</code></td>
+<td>当前在<strong>子进程</strong>里</td>
+</tr>
+<tr>
+<td><code>&lt; 0</code></td>
+<td>创建失败，既没有子进程也没有进入子进程分支</td>
+</tr>
+</tbody></table>
+<p>课堂示例：父进程和子进程谁先打印，取决于谁睡了觉。</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;unistd.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="type">pid_t</span> pid = fork();</span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> (pid &gt; <span class="number">0</span>) &#123;                      <span class="comment">/* 父进程 */</span></span><br><span class="line">        sleep(<span class="number">1</span>);                       <span class="comment">/* 父进程先歇 1 秒 */</span></span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;here is parent\n&quot;</span>);</span><br><span class="line">    &#125; <span class="keyword">else</span> <span class="keyword">if</span> (pid == <span class="number">0</span>) &#123;              <span class="comment">/* 子进程 */</span></span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;here is child\n&quot;</span>);</span><br><span class="line">    &#125; <span class="keyword">else</span> &#123;</span><br><span class="line">        perror(<span class="string">&quot;fork&quot;</span>);</span><br><span class="line">    &#125;</span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>实验现象：父进程 <code>sleep(1)</code> 时，子进程的内容先出来；反过来让子进程睡几秒，父进程会立刻返回，隔几秒才看到子进程的内容。<strong>父子进程谁先运行是不确定的</strong>，由操作系统调度决定。</p>
+<h3 id="2-4-进程号是有限资源"><a href="#2-4-进程号是有限资源" class="headerlink" title="2.4 进程号是有限资源"></a>2.4 进程号是有限资源</h3><p>老师给出的常见上限：一般系统约 32767 或 32768 个，少部分可到 65535，个别定制系统可以更大。所以不能无限制地 <code>fork</code>。</p>
+<p>课后小实验（<strong>务必谨慎</strong>）：写一个死循环不停 <code>fork</code>，看 fork 到多少个时失败。老师提醒：进程号耗尽后不仅进程建不了，线程也建不了，机器可能卡死，做之前先保存好所有东西。</p>
+<hr>
+<h2 id="三、结束进程的六种方式（11-3）"><a href="#三、结束进程的六种方式（11-3）" class="headerlink" title="三、结束进程的六种方式（11.3）"></a>三、结束进程的六种方式（11.3）</h2><h3 id="3-1-先分类：正常结束与异常结束"><a href="#3-1-先分类：正常结束与异常结束" class="headerlink" title="3.1 先分类：正常结束与异常结束"></a>3.1 先分类：正常结束与异常结束</h3><table>
+<thead>
+<tr>
+<th>方式</th>
+<th>类型</th>
+<th>会不会触发 <code>atexit</code> &#x2F; <code>on_exit</code> 登记的函数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>exit(0)</code></td>
+<td>正常结束</td>
+<td><strong>会</strong></td>
+</tr>
+<tr>
+<td><code>_exit(-1)</code></td>
+<td>直接结束</td>
+<td>不会</td>
+</tr>
+<tr>
+<td><code>abort()</code></td>
+<td>异常结束</td>
+<td>不会</td>
+</tr>
+<tr>
+<td><code>assert(0)</code></td>
+<td>断言失败，异常结束</td>
+<td>不会</td>
+</tr>
+<tr>
+<td>段错误等崩溃</td>
+<td>异常结束</td>
+<td>不会</td>
+</tr>
+</tbody></table>
+<ul>
+<li><code>abort()</code>：让进程异常终止。</li>
+<li><code>assert(表达式)</code>：表达式为 0（即不成立）时终止进程，需要包含头文件 <code>&lt;assert.h&gt;</code>。</li>
+<li><code>atexit(函数指针)</code>：登记一个”退出时执行”的函数，函数不带参数。</li>
+<li><code>on_exit(函数指针, 参数)</code>：功能类似，但登记的函数能拿到退出码和你传进去的参数。</li>
+</ul>
+<h3 id="3-2-课堂实验"><a href="#3-2-课堂实验" class="headerlink" title="3.2 课堂实验"></a>3.2 课堂实验</h3><p>老师先让父进程调用 <code>abort()</code>、子进程睡 3 秒后 <code>assert(0)</code>。运行后程序直接异常退出，并且看不到 core dump 里的调用栈信息。老师解释：正常情况下会打印”崩溃时的调用栈、CPU 寄存器、部分内存”，这里是 gdb 环境没配好，所以没有输出。</p>
+<p>接着换成 <code>atexit</code> 和 <code>on_exit</code> 做实验，又遇到一个坑：<strong>子进程里前面有 <code>execl</code>，它一执行，后面的代码全被替换掉了</strong>，登记的收尾函数自然一个都没跑。注释掉 <code>execl</code> 后才看到效果。</p>
+<p>按老师的思路还原的代码：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdlib.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;unistd.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="type">void</span> <span class="title function_">lesson33_exit</span><span class="params">(<span class="type">void</span>)</span>                       <span class="comment">/* atexit 登记：不带参数 */</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;atexit 登记的函数被执行\n&quot;</span>);</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="type">void</span> <span class="title function_">lesson33_on_exit</span><span class="params">(<span class="type">int</span> status, <span class="type">void</span> *arg)</span>   <span class="comment">/* on_exit 登记：带两个参数 */</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;on_exit 登记的函数被执行, status=%d, arg=%p\n&quot;</span>, status, arg);</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="type">pid_t</span> pid = fork();</span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> (pid &gt; <span class="number">0</span>) &#123;                             <span class="comment">/* 父进程 */</span></span><br><span class="line">        atexit(lesson33_exit);</span><br><span class="line">        <span class="built_in">exit</span>(<span class="number">0</span>);           <span class="comment">/* 正常结束：会触发 */</span></span><br><span class="line"></span><br><span class="line">        <span class="comment">/* _exit(-1);      直接结束：不触发 */</span></span><br><span class="line">        <span class="comment">/* abort();        异常结束：不触发 */</span></span><br><span class="line">    &#125; <span class="keyword">else</span> <span class="keyword">if</span> (pid == <span class="number">0</span>) &#123;                     <span class="comment">/* 子进程 */</span></span><br><span class="line">        on_exit(lesson33_on_exit, (<span class="type">void</span> *)<span class="number">1</span>);  <span class="comment">/* 参数 1 会原样传回来 */</span></span><br><span class="line">        <span class="built_in">exit</span>(<span class="number">0</span>);</span><br><span class="line"></span><br><span class="line">        <span class="comment">/* assert(0);       异常结束：不触发 */</span></span><br><span class="line">    &#125;</span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>打印时的小坑：<code>on_exit</code> 登记的函数里，第一个参数是退出码，是整数，要用 <code>%d</code>；第二个参数才是指针，用 <code>%p</code>。老师一开始把退出码用 <code>%p</code> 打印，结果看成了一串指针。</p>
+<h3 id="3-3-实验结论"><a href="#3-3-实验结论" class="headerlink" title="3.3 实验结论"></a>3.3 实验结论</h3><ul>
+<li>只有<strong>正常退出</strong>（如 <code>exit(0)</code>）才会触发登记的收尾函数。</li>
+<li><code>_exit</code>、<code>abort</code>、<code>assert</code> 失败都不会触发。</li>
+<li>所以老师提醒：<strong>不要把全部希望都寄托在 <code>atexit</code> &#x2F; <code>on_exit</code> 上</strong>，程序一旦意外崩溃，它们救不了你。想应对意外，要用下一节的 <code>setjmp</code> &#x2F; <code>longjmp</code>。</li>
+</ul>
+<hr>
+<h2 id="四、setjmp-与-longjmp：给程序存个档（11-4）"><a href="#四、setjmp-与-longjmp：给程序存个档（11-4）" class="headerlink" title="四、setjmp 与 longjmp：给程序存个档（11.4）"></a>四、setjmp 与 longjmp：给程序存个档（11.4）</h2><h3 id="4-1-原理：保存的是寄存器"><a href="#4-1-原理：保存的是寄存器" class="headerlink" title="4.1 原理：保存的是寄存器"></a>4.1 原理：保存的是寄存器</h3><p>把 CPU 想象成一台播放器：</p>
+<ul>
+<li><strong>寄存器</strong>：播放器上的各种按钮和显示窗口，记录着”现在放到哪了”。</li>
+<li><strong>内存</strong>：录像带本身。</li>
+<li><strong>栈</strong>：录像带里专门记录”现在演到第几场”的那一段。</li>
+</ul>
+<p>其中有一个最关键的寄存器，叫<strong>指令指针寄存器</strong>，它记录”下一条要执行的指令在内存的哪个地址”。ARM 里叫 <code>PC</code>，x86 里叫 <code>IP</code>。</p>
+<table>
+<thead>
+<tr>
+<th>操作</th>
+<th>做了什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>setjmp(buf)</code></td>
+<td>把当前所有寄存器的值拍一张快照，存进 <code>jmp_buf</code></td>
+</tr>
+<tr>
+<td><code>longjmp(buf, 值)</code></td>
+<td>把快照恢复回去，程序直接跳回 <code>setjmp</code> 那一行，并且让 <code>setjmp</code> 这次”返回”你给的那个值</td>
+</tr>
+</tbody></table>
+<p><code>jmp_buf</code> 在不同 CPU 架构下内容不同（ARM 是 <code>r0</code>～<code>r16</code> 加 <code>PC</code>、<code>SP</code> 等别名，x86 是 <code>eax</code>、<code>ebx</code> 等），这是汇编层面的内容，这里只需要知道它存的是寄存器。</p>
+<h3 id="4-2-这就是-C-语言的”异常捕获”"><a href="#4-2-这就是-C-语言的”异常捕获”" class="headerlink" title="4.2 这就是 C 语言的”异常捕获”"></a>4.2 这就是 C 语言的”异常捕获”</h3><p>C++ 有 <code>try / catch</code>，C 语言没有。C 语言处理异常的经典做法就是 <code>setjmp</code> &#x2F; <code>longjmp</code>，可以把它理解成<strong>游戏存档和读档</strong>：</p>
+<ul>
+<li><code>setjmp</code>：存档。</li>
+<li><code>longjmp</code>：读档，并且带一句话回去告诉存档点”为什么读档”。</li>
+</ul>
+<p>老师的建议：<strong><code>jmp_buf</code> 要定义成全局变量</strong>。因为 <code>longjmp</code> 可能在另一个函数里调用，定义成局部变量的话，那个函数访问不到它。</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;setjmp.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"></span><br><span class="line">jmp_buf g_buf;                       <span class="comment">/* 存档点，建议全局 */</span></span><br><span class="line"></span><br><span class="line"><span class="type">void</span> <span class="title function_">test002</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;test002 发现严重错误，读档回main\n&quot;</span>);</span><br><span class="line">    longjmp(g_buf, <span class="number">1</span>);               <span class="comment">/* 带回去一个 1 */</span></span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="type">int</span> ret = setjmp(g_buf);         <span class="comment">/* 第 1 次：返回 0；读档后：返回 1 */</span></span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> (ret == <span class="number">0</span>) &#123;</span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;正常流程\n&quot;</span>);</span><br><span class="line">        test002();                   <span class="comment">/* 不会返回 */</span></span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;这句话不会被执行\n&quot;</span>);</span><br><span class="line">    &#125; <span class="keyword">else</span> <span class="keyword">if</span> (ret == <span class="number">1</span>) &#123;</span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;处理错误 1\n&quot;</span>);</span><br><span class="line">    &#125;</span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>运行结果：打印”正常流程”，然后 <code>test002</code> 里 <code>longjmp</code>，直接回到 <code>setjmp</code> 那一行，这次 <code>ret</code> 等于 1，于是进入”处理错误 1”，中间那句”这句话不会被执行”被跳过。</p>
+<p>多个地方出错时，可以带不同的值回去，分别处理：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">else</span> <span class="keyword">if</span> (ret == <span class="number">2</span>) &#123;</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;处理错误 2\n&quot;</span>);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h3 id="4-3-配合-signal-捕获段错误"><a href="#4-3-配合-signal-捕获段错误" class="headerlink" title="4.3 配合 signal 捕获段错误"></a>4.3 配合 signal 捕获段错误</h3><p>段错误（<code>SIGSEGV</code>）的典型原因是访问了不该访问的内存，比如给空指针指向的位置赋值。可以先用 <code>signal</code> 登记一个处理函数，在处理函数里 <code>longjmp</code>，这样程序崩溃时能跳回存档点继续处理。</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;setjmp.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;signal.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"></span><br><span class="line">jmp_buf g_buf;</span><br><span class="line"></span><br><span class="line"><span class="type">void</span> <span class="title function_">signal_handler</span><span class="params">(<span class="type">int</span> sig)</span>         <span class="comment">/* 参数就是收到的信号编号 */</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;收到信号 %d，读档\n&quot;</span>, sig);</span><br><span class="line">    longjmp(g_buf, sig);             <span class="comment">/* 把信号编号带回去 */</span></span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="type">void</span> <span class="title function_">test002</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="type">int</span> *p = <span class="literal">NULL</span>;</span><br><span class="line">    *p = <span class="number">1</span>;                          <span class="comment">/* 向空指针指向的地址写入，触发段错误 */</span></span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="comment">/* 登记：遇到段错误时调用 signal_handler */</span></span><br><span class="line">    <span class="keyword">if</span> (signal(SIGSEGV, signal_handler) == SIG_ERR) &#123;</span><br><span class="line">        perror(<span class="string">&quot;signal&quot;</span>);</span><br><span class="line">        <span class="keyword">return</span> <span class="number">1</span>;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="type">int</span> ret = setjmp(g_buf);</span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> (ret == <span class="number">0</span>) &#123;</span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;正常流程\n&quot;</span>);</span><br><span class="line">        test002();</span><br><span class="line">    &#125; <span class="keyword">else</span> <span class="keyword">if</span> (ret == SIGSEGV) &#123;     <span class="comment">/* SIGSEGV 的值是 11 */</span></span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;段错误已被捕获，程序没有崩溃\n&quot;</span>);</span><br><span class="line">    &#125;</span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>课堂运行结果：先打印”正常流程”，然后打印 <code>recv signal save</code>（即 <code>SIGSEGV</code>），说明程序跳回了存档点，没有直接崩溃。</p>
+<h3 id="4-4-必须记住的三个坑"><a href="#4-4-必须记住的三个坑" class="headerlink" title="4.4 必须记住的三个坑"></a>4.4 必须记住的三个坑</h3><ol>
+<li><strong>寄存器里的计算结果会丢。</strong> 跳回去的一瞬间，所有寄存器都被还原成存档时的值。中途如果有计算结果只放在寄存器里，会被直接覆盖；只有写进内存的值才能保留。</li>
+<li><strong>栈指针还原了，但栈内存里的值没变。</strong> 这种不一致可能造成严重问题，所以不要把它当成普通的”长跳转”随便用，必须清楚自己在做什么。</li>
+<li><strong>从信号处理函数里 <code>longjmp</code> 严格来说要用 <code>siglongjmp</code>。</strong> 课堂为了演示用了 <code>longjmp</code>，实际项目请用下面这一对。</li>
+</ol>
+<h3 id="4-5-sigsetjmp-siglongjmp：多存了一份”上下文”"><a href="#4-5-sigsetjmp-siglongjmp：多存了一份”上下文”" class="headerlink" title="4.5 sigsetjmp &#x2F; siglongjmp：多存了一份”上下文”"></a>4.5 sigsetjmp &#x2F; siglongjmp：多存了一份”上下文”</h3><table>
+<thead>
+<tr>
+<th>对比项</th>
+<th><code>setjmp</code> &#x2F; <code>longjmp</code></th>
+<th><code>sigsetjmp</code> &#x2F; <code>siglongjmp</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>保存内容</td>
+<td>只有寄存器</td>
+<td>寄存器 + 上下文</td>
+</tr>
+<tr>
+<td>能否区分是哪个线程&#x2F;进程触发</td>
+<td>不能</td>
+<td>能</td>
+</tr>
+<tr>
+<td>信号屏蔽状态</td>
+<td>不处理</td>
+<td>可以保存和恢复</td>
+</tr>
+</tbody></table>
+<p>“上下文”听起来玄乎，其实就是<strong>进程当前完整的现场</strong>：栈、寄存器、下一条指令的位置、栈内存地址、当前由哪个进程或线程执行到这里等。</p>
+<p>老师补充：这一套在逆向里很有用。可以先设好存档点，再故意触发崩溃，进入处理函数后，进程的现场都在上下文里，栈和内存的状态都能查看和修改，再恢复回去。</p>
+<p><code>sigsetjmp</code> &#x2F; <code>siglongjmp</code> 通常和 <code>sigaction</code> 配套使用（而不是简单的 <code>signal</code>）。<code>sigaction</code> 是一个较复杂的结构体，需要初始化处理函数、屏蔽条件等；它的处理函数还能额外收到一个指针参数，老师课上没有展开，这里只需要知道用法和 <code>setjmp</code> &#x2F; <code>longjmp</code> 大同小异，只是保存的信息更全、更稳妥。</p>
+<hr>
+<h2 id="五、查看进程的身份信息（11-5）"><a href="#五、查看进程的身份信息（11-5）" class="headerlink" title="五、查看进程的身份信息（11.5）"></a>五、查看进程的身份信息（11.5）</h2><h3 id="5-1-五个查询函数"><a href="#5-1-五个查询函数" class="headerlink" title="5.1 五个查询函数"></a>5.1 五个查询函数</h3><table>
+<thead>
+<tr>
+<th>函数</th>
+<th>作用</th>
+<th>通俗解释</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>getpid()</code></td>
+<td>当前进程的进程号</td>
+<td>我的身份证号</td>
+</tr>
+<tr>
+<td><code>getppid()</code></td>
+<td>父进程的进程号</td>
+<td>我爸是谁</td>
+</tr>
+<tr>
+<td><code>getpgrp()</code></td>
+<td>当前进程的组号</td>
+<td>我在哪个部门</td>
+</tr>
+<tr>
+<td><code>getpgid(pid)</code></td>
+<td>指定进程的组号</td>
+<td>某人在哪个部门</td>
+</tr>
+<tr>
+<td><code>getpriority(谁, ID)</code></td>
+<td>优先级</td>
+<td>排队排第几</td>
+</tr>
+</tbody></table>
+<p>进程号是进程的<strong>唯一标识</strong>，任何两个不同的进程都不会有相同的进程号。</p>
+<p><code>getpriority</code> 的第一个参数决定”查谁”，第二个参数填对应的 ID：</p>
+<table>
+<thead>
+<tr>
+<th>第一个参数</th>
+<th>含义</th>
+<th>第二个参数填什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>PRIO_PROCESS</code></td>
+<td>查某个进程</td>
+<td>进程号</td>
+</tr>
+<tr>
+<td><code>PRIO_PGRP</code></td>
+<td>查某个进程组</td>
+<td>组号</td>
+</tr>
+<tr>
+<td><code>PRIO_USER</code></td>
+<td>查某个用户</td>
+<td>用户 ID</td>
+</tr>
+</tbody></table>
+<p>平时最常用的是查进程，填 <code>PRIO_PROCESS</code> 和 <code>0</code>（表示当前进程）。头文件是 <code>&lt;sys/resource.h&gt;</code>。</p>
+<h3 id="5-2-优先级：数字越小越优先"><a href="#5-2-优先级：数字越小越优先" class="headerlink" title="5.2 优先级：数字越小越优先"></a>5.2 优先级：数字越小越优先</h3><ul>
+<li>取值范围一般是 <code>-20</code> ～ <code>20</code>，普通程序默认是 <code>0</code>。</li>
+<li><code>-20</code> 最高：系统总是优先响应它。</li>
+<li><code>20</code> 最低：前面有人忙时，它就一直被挂着。</li>
+</ul>
+<p><strong>为什么低优先级会影响定时？</strong> 假设一个低优先级进程只想睡 1 秒。它醒来想运行时，系统说”还有优先级比你高的进程在跑”，先处理别人 0.1 秒，又来一个，再处理 0.1 秒……等真正轮到它时，可能已经过去了 2 秒甚至 3 秒。</p>
+<p>所以对计时要求严格的程序或服务，会把自己的优先级调高，保证一醒来就能被立刻响应。这也是为什么需要”查询优先级”和”修改优先级”这两个功能。</p>
+<h3 id="5-3-课堂代码"><a href="#5-3-课堂代码" class="headerlink" title="5.3 课堂代码"></a>5.3 课堂代码</h3><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;unistd.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;sys/resource.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="type">pid_t</span> pid = getpid();</span><br><span class="line"></span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;进程号 pid        = %d\n&quot;</span>, pid);</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;父进程号 ppid      = %d\n&quot;</span>, getppid());</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;组号 pgid(自己)    = %d\n&quot;</span>, getpgid(<span class="number">0</span>));       <span class="comment">/* 0 表示当前进程 */</span></span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;组号 pgid(指定)    = %d\n&quot;</span>, getpgid(pid));     <span class="comment">/* 指定进程 */</span></span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;组号 getpgrp       = %d\n&quot;</span>, getpgrp());</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;优先级 nice        = %d\n&quot;</span>, getpriority(PRIO_PROCESS, <span class="number">0</span>));</span><br><span class="line"></span><br><span class="line">    sleep(<span class="number">10</span>);                 <span class="comment">/* 留出时间，在另一个终端用 ps -el 对照 */</span></span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>在另一个终端执行 <code>ps -el</code>，对照结果：</p>
+<table>
+<thead>
+<tr>
+<th>程序打印</th>
+<th><code>ps -el</code> 里的列</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>进程号</td>
+<td><code>PID</code></td>
+<td>两者一致</td>
+</tr>
+<tr>
+<td>父进程号</td>
+<td><code>PPID</code></td>
+<td>是启动它的那个 <code>bash</code> 的进程号</td>
+</tr>
+<tr>
+<td>优先级</td>
+<td><code>NI</code></td>
+<td>普通程序都是 0</td>
+</tr>
+<tr>
+<td>（未查询）</td>
+<td><code>PRI</code></td>
+<td>内部显示值，普通程序都是 80</td>
+</tr>
+</tbody></table>
+<p>老师顺手提了一个习惯：编译时的 <code>warning</code>（比如”变量定义了但没使用”）不要视而不见，能改就改，有时候小警告背后是严重问题。</p>
+<h3 id="5-4-用途：分析父子进程，对抗反调试"><a href="#5-4-用途：分析父子进程，对抗反调试" class="headerlink" title="5.4 用途：分析父子进程，对抗反调试"></a>5.4 用途：分析父子进程，对抗反调试</h3><p>有些程序会做”反调试”，思路是：</p>
+<ol>
+<li>启动一个父进程，再启动一个子进程，真正干活的是子进程。</li>
+<li>父进程直接调试子进程，但什么都不做，只是占着调试状态。</li>
+<li>因为<strong>同一个进程在同一时间只能被一个进程调试</strong>，别人就再也调试不了这个子进程了。老师的话：”我把你的路走了，让你无路可走。”</li>
+</ol>
+<p>遇到这种情况，就要先用本节的函数分析进程的父子关系，再查看它处于什么状态、是否正在被调试，然后做针对性处理。</p>
+<hr>
+<h2 id="六、修改进程的组与优先级（11-6）"><a href="#六、修改进程的组与优先级（11-6）" class="headerlink" title="六、修改进程的组与优先级（11.6）"></a>六、修改进程的组与优先级（11.6）</h2><h3 id="6-1-前提：要有权限"><a href="#6-1-前提：要有权限" class="headerlink" title="6.1 前提：要有权限"></a>6.1 前提：要有权限</h3><p>设置进程属性时，<strong>有效用户必须有足够的权限</strong>。用普通用户启动程序去”提权”会失败；只有权限足够大（比如 root）才能真正做到。</p>
+<h3 id="6-2-组是怎么来的"><a href="#6-2-组是怎么来的" class="headerlink" title="6.2 组是怎么来的"></a>6.2 组是怎么来的</h3><p>默认情况下，父进程和它所有的子进程同属一个组。并且<strong>默认的组号就等于进程自己的进程号</strong>。上一节实验里组号和进程号相同，原因就在这里。系统靠组号可以快速找到一个进程下面的所有子进程。</p>
+<p>老师画的示意图：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">父进程（组号 = 它的进程号）</span><br><span class="line"> ├── 子进程 1（同组）</span><br><span class="line"> ├── 子进程 2（同组）</span><br><span class="line"> └── 子进程 3（同组）</span><br></pre></td></tr></table></figure>
+
+<p><strong>守护进程为什么需要组？</strong> 启动时的那个进程没法直接变成守护进程，必须 <code>fork</code> 出一个子进程，把子进程放进一个<strong>新的组</strong>，再由子进程开启守护进程，然后主进程退出。详细的写法会在后面的课程里讲。</p>
+<h3 id="6-3-两个设置组的函数"><a href="#6-3-两个设置组的函数" class="headerlink" title="6.3 两个设置组的函数"></a>6.3 两个设置组的函数</h3><table>
+<thead>
+<tr>
+<th>函数</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>setpgid(进程号, 组号)</code></td>
+<td>把某个进程放进指定的组</td>
+</tr>
+<tr>
+<td><code>setpgrp()</code></td>
+<td>没有参数，作用是把组号设成自己的进程号（等价于 <code>setpgid(0, 0)</code>）</td>
+</tr>
+</tbody></table>
+<p><code>setpgrp()</code> 不让传参数，看起来奇怪，其实它只做一件事：<strong>组号 &#x3D; 进程号</strong>。</p>
+<p>组号的取值范围和进程号基本一致，不要设一个离谱的数字（比如一亿）。</p>
+<h3 id="6-4-两个设置优先级的函数"><a href="#6-4-两个设置优先级的函数" class="headerlink" title="6.4 两个设置优先级的函数"></a>6.4 两个设置优先级的函数</h3><table>
+<thead>
+<tr>
+<th>函数</th>
+<th>特点</th>
+<th>举例</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>setpriority(谁, ID, 值)</code></td>
+<td>设<strong>绝对值</strong></td>
+<td><code>setpriority(PRIO_PROCESS, 0, 1)</code> 把优先级设为 1</td>
+</tr>
+<tr>
+<td><code>nice(增量)</code></td>
+<td>设<strong>相对值</strong>，在当前基础上加减</td>
+<td><code>nice(3)</code> 优先级加 3</td>
+</tr>
+</tbody></table>
+<p>方向容易记反，对照下表：</p>
+<table>
+<thead>
+<tr>
+<th>想做什么</th>
+<th>数字怎么变</th>
+<th>需要权限吗</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>降低优先级（更容易被晾着）</td>
+<td>变大，如 <code>0 → 3</code></td>
+<td>不需要</td>
+</tr>
+<tr>
+<td>提高优先级（更优先运行）</td>
+<td>变小，如 <code>3 → 1</code></td>
+<td><strong>需要</strong>，没权限返回 <code>-1</code></td>
+</tr>
+</tbody></table>
+<h3 id="6-5-哪些能改，哪些不能改"><a href="#6-5-哪些能改，哪些不能改" class="headerlink" title="6.5 哪些能改，哪些不能改"></a>6.5 哪些能改，哪些不能改</h3><table>
+<thead>
+<tr>
+<th>属性</th>
+<th>能否修改</th>
+<th>原因</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>进程号</td>
+<td>不能</td>
+<td>它是进程的唯一标识，老师的话：”能改它就相当于能改身份证号”</td>
+</tr>
+<tr>
+<td>父进程号</td>
+<td>不能</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>组号</td>
+<td>能，但有限制</td>
+<td>只能给自己或自己的子进程设置，不能随便设</td>
+</tr>
+<tr>
+<td>优先级</td>
+<td>能</td>
+<td>降低随意，提高需要权限</td>
+</tr>
+</tbody></table>
+<h3 id="6-6-课堂代码与实验结果"><a href="#6-6-课堂代码与实验结果" class="headerlink" title="6.6 课堂代码与实验结果"></a>6.6 课堂代码与实验结果</h3><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;unistd.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;sys/resource.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="type">int</span> ret;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 1. 把自己放进组 1 */</span></span><br><span class="line">    ret = setpgid(<span class="number">0</span>, <span class="number">1</span>);</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;setpgid(0, 1) 返回 = %d\n&quot;</span>, ret);</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 2. 组号设成自己的进程号 */</span></span><br><span class="line">    ret = setpgrp();</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;setpgrp() 返回 = %d, 现在的组号 = %d\n&quot;</span>, ret, getpgrp());</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 3. 相对调整：0 -&gt; 3 */</span></span><br><span class="line">    ret = nice(<span class="number">3</span>);</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;nice(3) 返回 = %d, 当前优先级 = %d\n&quot;</span>,</span><br><span class="line">           ret, getpriority(PRIO_PROCESS, <span class="number">0</span>));</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 4. 绝对设置：想改回 1（提高优先级） */</span></span><br><span class="line">    ret = setpriority(PRIO_PROCESS, <span class="number">0</span>, <span class="number">1</span>);</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;setpriority 返回 = %d, 当前优先级 = %d\n&quot;</span>,</span><br><span class="line">           ret, getpriority(PRIO_PROCESS, <span class="number">0</span>));</span><br><span class="line"></span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>实验结果：</p>
+<table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>普通用户</th>
+<th>root 用户</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>setpgid(0, 1)</code></td>
+<td>失败，返回 <code>-1</code></td>
+<td>失败，返回 <code>-1</code></td>
+</tr>
+<tr>
+<td><code>setpgrp()</code></td>
+<td>成功</td>
+<td>成功</td>
+</tr>
+<tr>
+<td><code>nice(3)</code></td>
+<td>成功，优先级变为 3</td>
+<td>成功</td>
+</tr>
+<tr>
+<td><code>setpriority(..., 1)</code></td>
+<td>失败，返回 <code>-1</code>，优先级仍是 3</td>
+<td>成功，优先级变为 1</td>
+</tr>
+</tbody></table>
+<p>结论：</p>
+<ul>
+<li>组号不是随便就能设的，即使是 root 也不行。</li>
+<li>优先级降下去可以，升上来要看权限。</li>
+<li>程序里设置完最好马上打印返回值，否则出了问题都不知道是没调用还是失败了（老师课上两次遇到”写了函数却忘记调用”）。</li>
+</ul>
+<p>在终端里，普通用户的提示符是 <code>$</code>，切换到 root 用户（<code>su</code>）后变成 <code>#</code>。</p>
+<p>老师的收尾总结：<strong>Linux 下一切皆文件，文件最重要的是权限。这一整章反复强调的就是两件事：文件和权限。</strong></p>
+<hr>
+<h2 id="七、system、wait-与-waitpid（11-7）"><a href="#七、system、wait-与-waitpid（11-7）" class="headerlink" title="七、system、wait 与 waitpid（11.7）"></a>七、system、wait 与 waitpid（11.7）</h2><h3 id="7-1-system：在代码里执行-shell-命令"><a href="#7-1-system：在代码里执行-shell-命令" class="headerlink" title="7.1 system：在代码里执行 shell 命令"></a>7.1 system：在代码里执行 shell 命令</h3><p><code>system(&quot;命令&quot;)</code> 的作用是在程序里执行一条 shell 命令，就像替你在终端里敲了一遍。</p>
+<p>课堂例子是连做三件事，相当于一个批处理：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdlib.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="type">int</span> ret;</span><br><span class="line">    <span class="type">char</span> cmd[<span class="number">256</span>];</span><br><span class="line">    <span class="type">const</span> <span class="type">char</span> *func = __func__;        <span class="comment">/* 当前函数的名字 */</span></span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 1. 列出当前目录下的文件 */</span></span><br><span class="line">    ret = system(<span class="string">&quot;ls -l&quot;</span>);</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;返回值 = %d\n&quot;</span>, ret);</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 2. 创建一个目录 */</span></span><br><span class="line">    ret = system(<span class="string">&quot;mkdir test&quot;</span>);</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;返回值 = %d\n&quot;</span>, ret);</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* 3. 把函数名写进 test/test.txt（命令是用字符串拼出来的） */</span></span><br><span class="line">    <span class="built_in">snprintf</span>(cmd, <span class="keyword">sizeof</span>(cmd), <span class="string">&quot;echo %s &gt; test/test.txt&quot;</span>, func);</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;即将执行: %s\n&quot;</span>, cmd);</span><br><span class="line">    ret = system(cmd);</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;返回值 = %d\n&quot;</span>, ret);</span><br><span class="line"></span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>几个要点：</p>
+<ul>
+<li><strong>命令可以是动态拼接的。</strong> 把命令装进字符数组，运行时再决定内容，就能控制命令的行为。</li>
+<li><strong>不要直接写 <code>echo __func__</code>。</strong> 老师一开始这样做，结果写进文件的是 <code>__func__</code> 这几个字符本身，因为 <code>__func__</code> 是 C 代码里的名字，shell 不认识。要先在 C 里取到函数名，再拼进命令。</li>
+<li><strong>权限问题。</strong> 老师在普通用户下运行，<code>mkdir</code> 报了权限错误（那个目录属于 root）。换成有权限的方式执行后，才出现了 <code>test</code> 目录和里面的 <code>test.txt</code>。</li>
+<li><strong>返回值和 <code>wait</code> 的 <code>status</code> 是同一种格式。</strong> 命令正常结束时，返回值是”退出码 × 256”，可以用 <code>WEXITSTATUS(ret)</code> 取出退出码。</li>
+</ul>
+<h3 id="7-2-wait：给子进程”办离职手续”"><a href="#7-2-wait：给子进程”办离职手续”" class="headerlink" title="7.2 wait：给子进程”办离职手续”"></a>7.2 wait：给子进程”办离职手续”</h3><p><code>wait(&amp;status)</code> 的作用是<strong>等待本进程的某个子进程结束，并取得它的结束状态</strong>。</p>
+<p>它的参数是一个整数指针，有两种用法：</p>
+<table>
+<thead>
+<tr>
+<th>传什么</th>
+<th>效果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>NULL</code>（空指针）</td>
+<td>不关心状态，直接丢弃</td>
+</tr>
+<tr>
+<td>一个 <code>int</code> 变量的地址</td>
+<td>子进程的结束状态写进这个变量</td>
+</tr>
+</tbody></table>
+<p><code>wait</code> 一般和 <code>fork</code> 配套使用，原因在父进程这一侧：</p>
+<ol>
+<li>子进程结束时，会向父进程”报告”（发 <code>SIGCHLD</code> 信号）。</li>
+<li>父进程如果没有调用 <code>wait</code> 去接收，子进程就成了<strong>僵尸进程</strong>。</li>
+<li>直到父进程调用 <code>wait</code>，它才被彻底释放。</li>
+</ol>
+<h3 id="7-3-什么是僵尸进程"><a href="#7-3-什么是僵尸进程" class="headerlink" title="7.3 什么是僵尸进程"></a>7.3 什么是僵尸进程</h3><table>
+<thead>
+<tr>
+<th>特点</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>已经死了</td>
+<td>不能再运行</td>
+</tr>
+<tr>
+<td>但没被注销</td>
+<td>占着进程号和一部分内存</td>
+</tr>
+<tr>
+<td>危害</td>
+<td>进程号是有限资源（约三万多个），僵尸进程一多可能耗尽系统资源</td>
+</tr>
+</tbody></table>
+<p>大型服务器上成千上万个进程同时运行很常见，所以<strong>用了 <code>fork</code> 就一定要 <code>wait</code></strong>。</p>
+<h3 id="7-4-waitpid：指定等哪一个"><a href="#7-4-waitpid：指定等哪一个" class="headerlink" title="7.4 waitpid：指定等哪一个"></a>7.4 waitpid：指定等哪一个</h3><p><code>wait</code> 有个毛病：如果一个父进程有多个子进程，它等到的是哪一个并不确定。子进程 1 结束该做事情 1，子进程 2 结束该做事情 2，这种需求 <code>wait</code> 做不到。</p>
+<p><code>waitpid(pid, &amp;status, 选项)</code> 可以指定等待哪个进程号，各等各的，互不干扰。</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">waitpid(pid1, &amp;status1, <span class="number">0</span>);     <span class="comment">/* 只等子进程 1 */</span></span><br><span class="line"><span class="comment">/* 处理子进程 1 的收尾 */</span></span><br><span class="line"></span><br><span class="line">waitpid(pid2, &amp;status2, <span class="number">0</span>);     <span class="comment">/* 只等子进程 2 */</span></span><br><span class="line"><span class="comment">/* 处理子进程 2 的收尾 */</span></span><br></pre></td></tr></table></figure>
+
+<p>老师的评价：<code>wait</code> 是盲目地等，不知道来的是谁，不可控；<strong>程序宁可慢一点，也必须可控。</strong></p>
+<h3 id="7-5-waitpid-的三个选项"><a href="#7-5-waitpid-的三个选项" class="headerlink" title="7.5 waitpid 的三个选项"></a>7.5 waitpid 的三个选项</h3><table>
+<thead>
+<tr>
+<th>选项</th>
+<th>作用</th>
+<th>典型用法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>WNOHANG</code></td>
+<td>非阻塞：子进程没结束就立即返回 0</td>
+<td>等待期间父进程还能干别的事</td>
+</tr>
+<tr>
+<td><code>WUNTRACED</code></td>
+<td>子进程被暂停时也返回</td>
+<td>配合暂停信号使用，也可用于反调试</td>
+</tr>
+<tr>
+<td><code>WCONTINUED</code></td>
+<td>子进程被恢复运行时也返回</td>
+<td>配合 <code>SIGCONT</code> 使用</td>
+</tr>
+</tbody></table>
+<p><strong><code>WNOHANG</code> 的用法：</strong> 调用后看返回值，是 0 就说明还没有子进程结束，先去干别的，干完再调用一次看看。</p>
+<p><strong><code>WUNTRACED</code> 与反调试：</strong> 老师介绍的第二种反调试思路：不直接去调试目标，而是用 <code>wait</code> 观察它。一旦发现它处于被调试的状态，系统就把控制权交回来，程序就知道自己被调试了，可以做各种处理。这比”父进程直接调试子进程”更隐蔽。</p>
+<p><strong>暂停与继续涉及的信号：</strong></p>
+<table>
+<thead>
+<tr>
+<th>信号</th>
+<th>效果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>SIGSTOP</code></td>
+<td>暂停进程</td>
+</tr>
+<tr>
+<td><code>SIGTSTP</code></td>
+<td>暂停进程（终端里按 <code>Ctrl+Z</code> 发的就是它）</td>
+</tr>
+<tr>
+<td><code>SIGCONT</code></td>
+<td>让暂停的进程恢复运行</td>
+</tr>
+</tbody></table>
+<p>老师提醒：暂停和继续这类状态，进程自己处理不了，是由系统来处理的。</p>
+<h3 id="7-6-读懂-status：先判断，再取值"><a href="#7-6-读懂-status：先判断，再取值" class="headerlink" title="7.6 读懂 status：先判断，再取值"></a>7.6 读懂 status：先判断，再取值</h3><p><code>status</code> 不能直接当数字用。老师把它分成两组宏：</p>
+<p><strong>第一组（判断）：它是怎么结束的？</strong></p>
+<table>
+<thead>
+<tr>
+<th>宏</th>
+<th>为真表示</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>WIFEXITED(status)</code></td>
+<td>正常退出</td>
+</tr>
+<tr>
+<td><code>WIFSIGNALED(status)</code></td>
+<td>被信号终止（如段错误、<code>abort</code>、除零、总线错误）</td>
+</tr>
+<tr>
+<td><code>WIFSTOPPED(status)</code></td>
+<td>被信号暂停</td>
+</tr>
+</tbody></table>
+<p><strong>第二组（取值）：具体原因是什么？</strong></p>
+<table>
+<thead>
+<tr>
+<th>宏</th>
+<th>取出什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>WEXITSTATUS(status)</code></td>
+<td>正常退出时的退出码</td>
+</tr>
+<tr>
+<td><code>WTERMSIG(status)</code></td>
+<td>终止它的信号编号</td>
+</tr>
+<tr>
+<td><code>WSTOPSIG(status)</code></td>
+<td>暂停它的信号编号</td>
+</tr>
+</tbody></table>
+<h3 id="7-7-课后作业参考：观察-status"><a href="#7-7-课后作业参考：观察-status" class="headerlink" title="7.7 课后作业参考：观察 status"></a>7.7 课后作业参考：观察 status</h3><p>作业要求：<code>fork</code> 一个子进程，在父进程里用 <code>wait</code> 或 <code>waitpid</code> 查看它的状态。</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdlib.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;unistd.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;sys/wait.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="type">pid_t</span> pid = fork();</span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> (pid == <span class="number">0</span>) &#123;                          <span class="comment">/* 子进程 */</span></span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;子进程开始运行\n&quot;</span>);</span><br><span class="line">        sleep(<span class="number">2</span>);</span><br><span class="line">        <span class="built_in">exit</span>(<span class="number">3</span>);                             <span class="comment">/* 用退出码 3 结束 */</span></span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="type">int</span> status = <span class="number">0</span>;</span><br><span class="line">    <span class="type">pid_t</span> w = wait(&amp;status);                 <span class="comment">/* 阻塞，直到子进程结束 */</span></span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;wait 回收了子进程 pid = %d\n&quot;</span>, w);</span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> (WIFEXITED(status)) &#123;</span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;子进程正常退出, 退出码 = %d\n&quot;</span>, WEXITSTATUS(status));</span><br><span class="line">    &#125;</span><br><span class="line">    <span class="keyword">if</span> (WIFSIGNALED(status)) &#123;</span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;子进程被信号终止, 信号 = %d\n&quot;</span>, WTERMSIG(status));</span><br><span class="line">    &#125;</span><br><span class="line">    <span class="keyword">if</span> (WIFSTOPPED(status)) &#123;</span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;子进程被信号暂停, 信号 = %d\n&quot;</span>, WSTOPSIG(status));</span><br><span class="line">    &#125;</span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>试着把子进程里的 <code>exit(3)</code> 换成 <code>abort()</code> 或给空指针赋值，再运行一次，就会看到改走 <code>WIFSIGNALED</code> 分支。</p>
+<p><code>waitpid</code> 非阻塞写法：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">int</span> status = <span class="number">0</span>;</span><br><span class="line"><span class="keyword">for</span> (;;) &#123;</span><br><span class="line">    <span class="type">pid_t</span> w = waitpid(pid, &amp;status, WNOHANG);</span><br><span class="line">    <span class="keyword">if</span> (w == <span class="number">0</span>) &#123;                     <span class="comment">/* 还没结束 */</span></span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;子进程还没结束，先做点别的事\n&quot;</span>);</span><br><span class="line">        sleep(<span class="number">1</span>);</span><br><span class="line">        <span class="keyword">continue</span>;</span><br><span class="line">    &#125;</span><br><span class="line">    <span class="keyword">if</span> (w == pid) &#123;                   <span class="comment">/* 结束了，status 已填好 */</span></span><br><span class="line">        <span class="keyword">break</span>;</span><br><span class="line">    &#125;</span><br><span class="line">    perror(<span class="string">&quot;waitpid&quot;</span>);                <span class="comment">/* 出错 */</span></span><br><span class="line">    <span class="keyword">break</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<hr>
+<h2 id="八、速查表与易错点"><a href="#八、速查表与易错点" class="headerlink" title="八、速查表与易错点"></a>八、速查表与易错点</h2><h3 id="8-1-函数速查表"><a href="#8-1-函数速查表" class="headerlink" title="8.1 函数速查表"></a>8.1 函数速查表</h3><table>
+<thead>
+<tr>
+<th>函数</th>
+<th>一句话作用</th>
+<th>关键点</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>execl</code> &#x2F; <code>execv</code> 等</td>
+<td>用新程序替换当前进程</td>
+<td>第一个参数是 <code>argv[0]</code>，末尾必须是 <code>NULL</code></td>
+</tr>
+<tr>
+<td><code>fork</code></td>
+<td>创建子进程</td>
+<td>父进程得到子进程号，子进程得到 0，失败为负</td>
+</tr>
+<tr>
+<td><code>exit</code></td>
+<td>正常结束</td>
+<td>触发 <code>atexit</code> &#x2F; <code>on_exit</code></td>
+</tr>
+<tr>
+<td><code>_exit</code></td>
+<td>直接结束</td>
+<td>不触发收尾函数</td>
+</tr>
+<tr>
+<td><code>abort</code></td>
+<td>异常终止</td>
+<td>不触发收尾函数</td>
+</tr>
+<tr>
+<td><code>assert(表达式)</code></td>
+<td>表达式为 0 则终止</td>
+<td>需 <code>&lt;assert.h&gt;</code></td>
+</tr>
+<tr>
+<td><code>atexit</code> &#x2F; <code>on_exit</code></td>
+<td>登记退出时执行的函数</td>
+<td><code>on_exit</code> 能拿到退出码和自定义参数</td>
+</tr>
+<tr>
+<td><code>setjmp</code> &#x2F; <code>longjmp</code></td>
+<td>存档与读档</td>
+<td><code>jmp_buf</code> 用全局；寄存器会被还原</td>
+</tr>
+<tr>
+<td><code>sigsetjmp</code> &#x2F; <code>siglongjmp</code></td>
+<td>加强版存档读档</td>
+<td>额外保存上下文和信号屏蔽状态</td>
+</tr>
+<tr>
+<td><code>signal</code></td>
+<td>登记信号处理函数</td>
+<td>配合 <code>longjmp</code> 可捕获段错误</td>
+</tr>
+<tr>
+<td><code>getpid</code> &#x2F; <code>getppid</code></td>
+<td>进程号 &#x2F; 父进程号</td>
+<td>进程号是唯一标识</td>
+</tr>
+<tr>
+<td><code>getpgrp</code> &#x2F; <code>getpgid</code></td>
+<td>组号</td>
+<td>默认组号等于进程号</td>
+</tr>
+<tr>
+<td><code>getpriority</code></td>
+<td>查优先级</td>
+<td>第一个参数决定查进程、组还是用户</td>
+</tr>
+<tr>
+<td><code>setpgid</code> &#x2F; <code>setpgrp</code></td>
+<td>设置组号</td>
+<td><code>setpgrp()</code> 即组号 &#x3D; 进程号</td>
+</tr>
+<tr>
+<td><code>setpriority</code> &#x2F; <code>nice</code></td>
+<td>设置优先级</td>
+<td>绝对值 &#x2F; 相对值；提高需要权限</td>
+</tr>
+<tr>
+<td><code>system</code></td>
+<td>执行 shell 命令</td>
+<td>返回值格式同 <code>wait</code> 的 <code>status</code></td>
+</tr>
+<tr>
+<td><code>wait</code></td>
+<td>回收子进程</td>
+<td>必须和 <code>fork</code> 配套，否则产生僵尸进程</td>
+</tr>
+<tr>
+<td><code>waitpid</code></td>
+<td>回收指定子进程</td>
+<td>选项：<code>WNOHANG</code>、<code>WUNTRACED</code>、<code>WCONTINUED</code></td>
+</tr>
+</tbody></table>
+<h3 id="8-2-易错点清单"><a href="#8-2-易错点清单" class="headerlink" title="8.2 易错点清单"></a>8.2 易错点清单</h3><ol>
+<li><strong><code>execl</code> 忘了写命令自己</strong>：<code>execl(&quot;/bin/ls&quot;, &quot;ls&quot;, &quot;-l&quot;, NULL)</code>，第二个 <code>&quot;ls&quot;</code> 不能省。</li>
+<li><strong>参数结尾忘了 <code>NULL</code></strong>：程序会继续把后面的内容当参数解析。</li>
+<li><strong><code>exec</code> 之后的代码不会执行</strong>：进程已被替换，除非 <code>exec</code> 失败。</li>
+<li><strong><code>fork</code> 之后父子进程的执行顺序不确定</strong>：不要假设谁先运行。</li>
+<li><strong>以为 <code>atexit</code> 什么情况都能救</strong>：<code>_exit</code>、<code>abort</code>、崩溃时都不会触发。</li>
+<li><strong><code>on_exit</code> 登记的函数打印格式用错</strong>：退出码用 <code>%d</code>，指针参数用 <code>%p</code>。</li>
+<li><strong><code>jmp_buf</code> 定义成局部变量</strong>：跨函数 <code>longjmp</code> 时访问不到，要用全局。</li>
+<li><strong>把 <code>setjmp</code> &#x2F; <code>longjmp</code> 当普通跳转乱用</strong>：寄存器被还原，计算结果可能丢失。</li>
+<li><strong><code>fork</code> 之后不 <code>wait</code></strong>：产生僵尸进程，占着有限的进程号。</li>
+<li><strong>设置完不打印返回值</strong>：出了问题分不清是没调用还是调用失败，课上两次出现”写了函数忘了调用”。</li>
+<li><strong>普通用户提高优先级</strong>：返回 <code>-1</code>，参数明明没错，原因是权限不够。</li>
+<li><strong>以为进程号、父进程号可以修改</strong>：这两个不能改。</li>
+<li><strong><code>system</code> 里直接写 <code>__func__</code></strong>：那是 C 的写法，shell 不认识，要先用 C 取到字符串再拼命令。</li>
+<li><strong>直接把 <code>status</code> 当数字用</strong>：必须先用 <code>WIFEXITED</code> 等宏判断，再用对应的宏取值。</li>
+</ol>
+<h3 id="8-3-课堂说法与实际情况的几点补充"><a href="#8-3-课堂说法与实际情况的几点补充" class="headerlink" title="8.3 课堂说法与实际情况的几点补充"></a>8.3 课堂说法与实际情况的几点补充</h3><p>下面几处老师的表述是为了方便理解而简化的，写代码时以右边的说法为准：</p>
+<table>
+<thead>
+<tr>
+<th>课堂说法</th>
+<th>更准确的理解</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>线程由进程自己调度，不由操作系统调度</td>
+<td>Linux 上线程同样由内核调度。准确的说法是：进程是资源分配的基本单位，线程是 CPU 调度的基本单位</td>
+</tr>
+<tr>
+<td>子进程创建成功时会发 <code>SIGCHLD</code></td>
+<td><code>SIGCHLD</code> 是在子进程结束（以及暂停、继续）时发给父进程的</td>
+</tr>
+<tr>
+<td><code>wait</code> 单独使用会一直卡死</td>
+<td>没有子进程时，<code>wait</code> 会立即返回 <code>-1</code>；有子进程且都还没结束，才会一直等</td>
+</tr>
+<tr>
+<td>段错误、<code>abort</code>、除零是”停止”状态</td>
+<td>这些属于<strong>被信号终止</strong>，用 <code>WIFSIGNALED</code> 判断；”被信号暂停”指的是 <code>SIGSTOP</code> 这类，用 <code>WIFSTOPPED</code> 判断</td>
+</tr>
+<tr>
+<td><code>WUNTRACED</code> 是子进程被调试时返回</td>
+<td>准确含义是子进程被暂停时也返回；被调试进程的暂停本来就会被报告，所以可以借此做反调试</td>
+</tr>
+<tr>
+<td>进程号上限约 32768</td>
+<td>这是常见默认值，实际上限由系统配置决定，不同系统可能更大</td>
+</tr>
+</tbody></table>
+<h3 id="8-4-一张图记住全章"><a href="#8-4-一张图记住全章" class="headerlink" title="8.4 一张图记住全章"></a>8.4 一张图记住全章</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line">启动 ──► fork（分身）──► 子进程里 exec（换节目）</span><br><span class="line">                    │</span><br><span class="line">                    ├─ 运行中出事 ──► signal + setjmp/longjmp（存档读档）</span><br><span class="line">                    │</span><br><span class="line">                    └─ 干完活 ──► exit / _exit / abort（收工）</span><br><span class="line">                                      │</span><br><span class="line">                              父进程 wait / waitpid（办离职手续）</span><br><span class="line">                                      │</span><br><span class="line">                              WIFEXITED / WIFSIGNALED / WIFSTOPPED（问死因）</span><br><span class="line"></span><br><span class="line">随时可查：getpid / getppid / getpgrp / getpriority（我是谁、我爸是谁、我排第几）</span><br><span class="line">随时可改：setpgid / setpriority / nice（换部门、调排队顺序，需要权限）</span><br></pre></td></tr></table></figure>
+</div><div class="article_tags"><span> <i class="yufont icon-tag"></i> 标签: </span></div></article><div class="article-copyright"><p>标题: <a href="/2026/12/13/9.%E8%BF%9B%E7%A8%8B%E6%8E%A7%E5%88%B6/">9.进程控制</a></p><p> 链接: <a href="/2026/12/13/9.%E8%BF%9B%E7%A8%8B%E6%8E%A7%E5%88%B6/">http://example.com/2026/12/13/9.%E8%BF%9B%E7%A8%8B%E6%8E%A7%E5%88%B6/</a></p><p> 版权声明: 若无特殊标注皆为 FY 原创版权, 转载请以链接形式注明作者及原始出处</p><p>最后编辑时间: 2026-12-13</p></div><div class="page_turning"><a class="page_up" href="/2026/12/12/10.TCP%E5%9B%9E%E5%A3%B0%E6%9C%8D%E5%8A%A1%E5%99%A8%E5%92%8C%E5%AE%A2%E6%88%B7%E7%AB%AF/"
+  style="background-image:url(/assets/images/random/13.jpg)">
+  <div class="inner"><span>上一篇:</span>
+    <p>10.TCP回声服务器和客户端</p>
+  </div>
+</a>
+<a class="page_down" href="javascript:;"
+style="background-image:url(/assets/images/random/27.jpg)">
+<div class="inner"><span>下一篇:</span>
+  <p>已经没有下一篇了</p>
+</div>
+</a>
+</div></div></div><div class="article_sidebar left"><div class="author_sidebar sidebar_container"><div class="author_info"><div class="avatar"><img class="yu13_img_rotate" src="/assets/imgs/avatar.png" alt=""/></div><div class="author_name"><h3><a href="/about">FY</a></h3><p>不断学习，不断提升！</p></div></div><div class="author_data"><ul><li> <div> <span>9</span><p>文章</p></div></li><li> <div> <span>0</span><p>分类</p></div></li><li> <div> <span>0</span><p>标签</p></div></li></ul></div></div><div class="catalogue sidebar_container"><h3 class="sidebar_title"><i class="yufont icon-feiji"></i>目录</h3><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#%E7%AC%AC-11-%E7%AB%A0%EF%BC%9A%E8%BF%9B%E7%A8%8B%E6%8E%A7%E5%88%B6-%E2%80%94%E2%80%94-%E5%88%9B%E5%BB%BA%E3%80%81%E7%BB%93%E6%9D%9F%E3%80%81%E8%B7%B3%E8%BD%AC%E3%80%81%E5%9B%9E%E6%94%B6"><span class="toc-number">1.</span> <span class="toc-text">第 11 章：进程控制 —— 创建、结束、跳转、回收</span></a><ol class="toc-child"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%9B%AE%E5%BD%95"><span class="toc-number">1.1.</span> <span class="toc-text">目录</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E8%BF%9B%E7%A8%8B%E6%98%AF%E4%BB%80%E4%B9%88%E4%B8%8E%E8%BF%9B%E7%A8%8B%E6%8E%A7%E5%88%B6%E5%9C%B0%E5%9B%BE%EF%BC%8811-1%EF%BC%89"><span class="toc-number">1.2.</span> <span class="toc-text">一、进程是什么与进程控制地图（11.1）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#1-1-%E4%B8%80%E5%8F%A5%E8%AF%9D%E7%90%86%E8%A7%A3%E8%BF%9B%E7%A8%8B"><span class="toc-number">1.2.1.</span> <span class="toc-text">1.1 一句话理解进程</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#1-2-%E8%BF%9B%E7%A8%8B%E6%8E%A7%E5%88%B6%E5%87%BD%E6%95%B0%E4%B8%80%E5%85%B1%E5%88%86%E5%85%AD%E7%B1%BB"><span class="toc-number">1.2.2.</span> <span class="toc-text">1.2 进程控制函数一共分六类</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#1-3-%E4%B8%89%E4%B8%AA%E6%9C%80%E5%AE%B9%E6%98%93%E6%B7%B7%E6%B7%86%E7%9A%84%E7%82%B9"><span class="toc-number">1.2.3.</span> <span class="toc-text">1.3 三个最容易混淆的点</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81exec-%E5%AE%B6%E6%97%8F%E4%B8%8E-fork%EF%BC%9A%E5%90%AF%E5%8A%A8%E6%96%B0%E8%BF%9B%E7%A8%8B%EF%BC%8811-2%EF%BC%89"><span class="toc-number">1.3.</span> <span class="toc-text">二、exec 家族与 fork：启动新进程（11.2）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#2-1-exec-%E7%9A%84%E5%87%BD%E6%95%B0%E5%90%8D%E6%98%AF%E2%80%9D%E6%8B%BC%E2%80%9D%E5%87%BA%E6%9D%A5%E7%9A%84"><span class="toc-number">1.3.1.</span> <span class="toc-text">2.1 exec 的函数名是”拼”出来的</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-2-%E8%AF%BE%E5%A0%82%E8%B8%A9%E5%9D%91%EF%BC%9A%E7%AC%AC%E4%B8%80%E4%B8%AA%E5%8F%82%E6%95%B0%E5%BF%85%E9%A1%BB%E5%86%99%E5%91%BD%E4%BB%A4%E8%87%AA%E5%B7%B1"><span class="toc-number">1.3.2.</span> <span class="toc-text">2.2 课堂踩坑：第一个参数必须写命令自己</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-3-fork%EF%BC%9A%E5%94%AF%E4%B8%80%E4%B8%80%E4%B8%AA%E2%80%9D%E8%BF%94%E5%9B%9E%E4%B8%A4%E6%AC%A1%E2%80%9D%E7%9A%84%E5%87%BD%E6%95%B0"><span class="toc-number">1.3.3.</span> <span class="toc-text">2.3 fork：唯一一个”返回两次”的函数</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-4-%E8%BF%9B%E7%A8%8B%E5%8F%B7%E6%98%AF%E6%9C%89%E9%99%90%E8%B5%84%E6%BA%90"><span class="toc-number">1.3.4.</span> <span class="toc-text">2.4 进程号是有限资源</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81%E7%BB%93%E6%9D%9F%E8%BF%9B%E7%A8%8B%E7%9A%84%E5%85%AD%E7%A7%8D%E6%96%B9%E5%BC%8F%EF%BC%8811-3%EF%BC%89"><span class="toc-number">1.4.</span> <span class="toc-text">三、结束进程的六种方式（11.3）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#3-1-%E5%85%88%E5%88%86%E7%B1%BB%EF%BC%9A%E6%AD%A3%E5%B8%B8%E7%BB%93%E6%9D%9F%E4%B8%8E%E5%BC%82%E5%B8%B8%E7%BB%93%E6%9D%9F"><span class="toc-number">1.4.1.</span> <span class="toc-text">3.1 先分类：正常结束与异常结束</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-2-%E8%AF%BE%E5%A0%82%E5%AE%9E%E9%AA%8C"><span class="toc-number">1.4.2.</span> <span class="toc-text">3.2 课堂实验</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-3-%E5%AE%9E%E9%AA%8C%E7%BB%93%E8%AE%BA"><span class="toc-number">1.4.3.</span> <span class="toc-text">3.3 实验结论</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81setjmp-%E4%B8%8E-longjmp%EF%BC%9A%E7%BB%99%E7%A8%8B%E5%BA%8F%E5%AD%98%E4%B8%AA%E6%A1%A3%EF%BC%8811-4%EF%BC%89"><span class="toc-number">1.5.</span> <span class="toc-text">四、setjmp 与 longjmp：给程序存个档（11.4）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#4-1-%E5%8E%9F%E7%90%86%EF%BC%9A%E4%BF%9D%E5%AD%98%E7%9A%84%E6%98%AF%E5%AF%84%E5%AD%98%E5%99%A8"><span class="toc-number">1.5.1.</span> <span class="toc-text">4.1 原理：保存的是寄存器</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-2-%E8%BF%99%E5%B0%B1%E6%98%AF-C-%E8%AF%AD%E8%A8%80%E7%9A%84%E2%80%9D%E5%BC%82%E5%B8%B8%E6%8D%95%E8%8E%B7%E2%80%9D"><span class="toc-number">1.5.2.</span> <span class="toc-text">4.2 这就是 C 语言的”异常捕获”</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-3-%E9%85%8D%E5%90%88-signal-%E6%8D%95%E8%8E%B7%E6%AE%B5%E9%94%99%E8%AF%AF"><span class="toc-number">1.5.3.</span> <span class="toc-text">4.3 配合 signal 捕获段错误</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-4-%E5%BF%85%E9%A1%BB%E8%AE%B0%E4%BD%8F%E7%9A%84%E4%B8%89%E4%B8%AA%E5%9D%91"><span class="toc-number">1.5.4.</span> <span class="toc-text">4.4 必须记住的三个坑</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-5-sigsetjmp-siglongjmp%EF%BC%9A%E5%A4%9A%E5%AD%98%E4%BA%86%E4%B8%80%E4%BB%BD%E2%80%9D%E4%B8%8A%E4%B8%8B%E6%96%87%E2%80%9D"><span class="toc-number">1.5.5.</span> <span class="toc-text">4.5 sigsetjmp &#x2F; siglongjmp：多存了一份”上下文”</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81%E6%9F%A5%E7%9C%8B%E8%BF%9B%E7%A8%8B%E7%9A%84%E8%BA%AB%E4%BB%BD%E4%BF%A1%E6%81%AF%EF%BC%8811-5%EF%BC%89"><span class="toc-number">1.6.</span> <span class="toc-text">五、查看进程的身份信息（11.5）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#5-1-%E4%BA%94%E4%B8%AA%E6%9F%A5%E8%AF%A2%E5%87%BD%E6%95%B0"><span class="toc-number">1.6.1.</span> <span class="toc-text">5.1 五个查询函数</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-2-%E4%BC%98%E5%85%88%E7%BA%A7%EF%BC%9A%E6%95%B0%E5%AD%97%E8%B6%8A%E5%B0%8F%E8%B6%8A%E4%BC%98%E5%85%88"><span class="toc-number">1.6.2.</span> <span class="toc-text">5.2 优先级：数字越小越优先</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-3-%E8%AF%BE%E5%A0%82%E4%BB%A3%E7%A0%81"><span class="toc-number">1.6.3.</span> <span class="toc-text">5.3 课堂代码</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-4-%E7%94%A8%E9%80%94%EF%BC%9A%E5%88%86%E6%9E%90%E7%88%B6%E5%AD%90%E8%BF%9B%E7%A8%8B%EF%BC%8C%E5%AF%B9%E6%8A%97%E5%8F%8D%E8%B0%83%E8%AF%95"><span class="toc-number">1.6.4.</span> <span class="toc-text">5.4 用途：分析父子进程，对抗反调试</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81%E4%BF%AE%E6%94%B9%E8%BF%9B%E7%A8%8B%E7%9A%84%E7%BB%84%E4%B8%8E%E4%BC%98%E5%85%88%E7%BA%A7%EF%BC%8811-6%EF%BC%89"><span class="toc-number">1.7.</span> <span class="toc-text">六、修改进程的组与优先级（11.6）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#6-1-%E5%89%8D%E6%8F%90%EF%BC%9A%E8%A6%81%E6%9C%89%E6%9D%83%E9%99%90"><span class="toc-number">1.7.1.</span> <span class="toc-text">6.1 前提：要有权限</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#6-2-%E7%BB%84%E6%98%AF%E6%80%8E%E4%B9%88%E6%9D%A5%E7%9A%84"><span class="toc-number">1.7.2.</span> <span class="toc-text">6.2 组是怎么来的</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#6-3-%E4%B8%A4%E4%B8%AA%E8%AE%BE%E7%BD%AE%E7%BB%84%E7%9A%84%E5%87%BD%E6%95%B0"><span class="toc-number">1.7.3.</span> <span class="toc-text">6.3 两个设置组的函数</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#6-4-%E4%B8%A4%E4%B8%AA%E8%AE%BE%E7%BD%AE%E4%BC%98%E5%85%88%E7%BA%A7%E7%9A%84%E5%87%BD%E6%95%B0"><span class="toc-number">1.7.4.</span> <span class="toc-text">6.4 两个设置优先级的函数</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#6-5-%E5%93%AA%E4%BA%9B%E8%83%BD%E6%94%B9%EF%BC%8C%E5%93%AA%E4%BA%9B%E4%B8%8D%E8%83%BD%E6%94%B9"><span class="toc-number">1.7.5.</span> <span class="toc-text">6.5 哪些能改，哪些不能改</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#6-6-%E8%AF%BE%E5%A0%82%E4%BB%A3%E7%A0%81%E4%B8%8E%E5%AE%9E%E9%AA%8C%E7%BB%93%E6%9E%9C"><span class="toc-number">1.7.6.</span> <span class="toc-text">6.6 课堂代码与实验结果</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%83%E3%80%81system%E3%80%81wait-%E4%B8%8E-waitpid%EF%BC%8811-7%EF%BC%89"><span class="toc-number">1.8.</span> <span class="toc-text">七、system、wait 与 waitpid（11.7）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#7-1-system%EF%BC%9A%E5%9C%A8%E4%BB%A3%E7%A0%81%E9%87%8C%E6%89%A7%E8%A1%8C-shell-%E5%91%BD%E4%BB%A4"><span class="toc-number">1.8.1.</span> <span class="toc-text">7.1 system：在代码里执行 shell 命令</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-2-wait%EF%BC%9A%E7%BB%99%E5%AD%90%E8%BF%9B%E7%A8%8B%E2%80%9D%E5%8A%9E%E7%A6%BB%E8%81%8C%E6%89%8B%E7%BB%AD%E2%80%9D"><span class="toc-number">1.8.2.</span> <span class="toc-text">7.2 wait：给子进程”办离职手续”</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-3-%E4%BB%80%E4%B9%88%E6%98%AF%E5%83%B5%E5%B0%B8%E8%BF%9B%E7%A8%8B"><span class="toc-number">1.8.3.</span> <span class="toc-text">7.3 什么是僵尸进程</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-4-waitpid%EF%BC%9A%E6%8C%87%E5%AE%9A%E7%AD%89%E5%93%AA%E4%B8%80%E4%B8%AA"><span class="toc-number">1.8.4.</span> <span class="toc-text">7.4 waitpid：指定等哪一个</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-5-waitpid-%E7%9A%84%E4%B8%89%E4%B8%AA%E9%80%89%E9%A1%B9"><span class="toc-number">1.8.5.</span> <span class="toc-text">7.5 waitpid 的三个选项</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-6-%E8%AF%BB%E6%87%82-status%EF%BC%9A%E5%85%88%E5%88%A4%E6%96%AD%EF%BC%8C%E5%86%8D%E5%8F%96%E5%80%BC"><span class="toc-number">1.8.6.</span> <span class="toc-text">7.6 读懂 status：先判断，再取值</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-7-%E8%AF%BE%E5%90%8E%E4%BD%9C%E4%B8%9A%E5%8F%82%E8%80%83%EF%BC%9A%E8%A7%82%E5%AF%9F-status"><span class="toc-number">1.8.7.</span> <span class="toc-text">7.7 课后作业参考：观察 status</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AB%E3%80%81%E9%80%9F%E6%9F%A5%E8%A1%A8%E4%B8%8E%E6%98%93%E9%94%99%E7%82%B9"><span class="toc-number">1.9.</span> <span class="toc-text">八、速查表与易错点</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#8-1-%E5%87%BD%E6%95%B0%E9%80%9F%E6%9F%A5%E8%A1%A8"><span class="toc-number">1.9.1.</span> <span class="toc-text">8.1 函数速查表</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#8-2-%E6%98%93%E9%94%99%E7%82%B9%E6%B8%85%E5%8D%95"><span class="toc-number">1.9.2.</span> <span class="toc-text">8.2 易错点清单</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#8-3-%E8%AF%BE%E5%A0%82%E8%AF%B4%E6%B3%95%E4%B8%8E%E5%AE%9E%E9%99%85%E6%83%85%E5%86%B5%E7%9A%84%E5%87%A0%E7%82%B9%E8%A1%A5%E5%85%85"><span class="toc-number">1.9.3.</span> <span class="toc-text">8.3 课堂说法与实际情况的几点补充</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#8-4-%E4%B8%80%E5%BC%A0%E5%9B%BE%E8%AE%B0%E4%BD%8F%E5%85%A8%E7%AB%A0"><span class="toc-number">1.9.4.</span> <span class="toc-text">8.4 一张图记住全章</span></a></li></ol></li></ol></li></ol></div><div class="sidebar_tags sidebar_container"><h3 class="sidebar_title"><i class="yufont icon-24gl-folderOpen"></i>分类</h3><div class="archive_lists"><ul class="category-list"></ul></div></div><div class="sidebar_tags sidebar_container"><h3 class="sidebar_title"><i class="yufont icon-tag"></i>标签</h3></div></div></div><footer class="footer"> <div class="footer_bottom"><div class="footer_box"><div class="copy"><span>主题</span><a target="_blank" rel="noopener" href="https://hexo.io/zh-cn">Hexo</a><span>模板</span><a href="/">Hexo</a></div><div class="copy"><span>© 2022<a href="/">Hexo</a>鲁ICP备2022003990号</span></div></div></div></footer><script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.1/jquery.min.js"> </script><script src="/assets/lib/prettify/prettify.js"> </script><script src="/assets/lib/fancybox/fancybox.js"> </script><script src="/assets/js/app.js"> </script></div></body></html>
