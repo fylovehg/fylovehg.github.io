@@ -1,0 +1,1104 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"><link rel="shortcut icon" href="/assets/imgs/favicon.ico" type="image/x-icon"><title>12.进程 | Hexo</title><meta name="keywords" content=""><link rel="stylesheet" href="https://fastly.jsdelivr.net/npm/@fortawesome/fontawesome-free@latest/css/all.min.css"><link rel="stylesheet" href="https://at.alicdn.com/t/c/font_3435803_wadmwlqwhps.css"><link rel="stylesheet" href="/style/index.css"><link rel="stylesheet" href="/assets/lib/prettify/prettify.css"><link rel="stylesheet" href="/assets/lib/fancybox/fancybox.css"><meta name="generator" content="Hexo 8.1.2"></head><body><div id="app"><header class="header yu13_p_30" id="header"><div class="header_left"><h1 class="yu13_logo"><a id="logo" href="/">Hexo</a></h1></div><div class="header_right"><div class="header_search yu13_cursor yu13_hover" id="search"><i class="yufont icon-sousuo"></i></div><div class="line yu13_p_10"></div><nav class="header_nav"><ul class="nav"><li class="menu_nav"><a href="/"><i class="fas"></i><span> 首页</span></a></li><li class="menu_nav"><a href="/archives"><i class="fas"></i><span> 归档</span></a></li><li class="menu_nav"><a href="/categorys"><i class="fas"></i><span> 分类</span></a></li><li class="menu_nav"><a href="/tags"><i class="fas"></i><span> 标签</span></a></li><li class="menu_nav"><a href="/links"><i class="fas"></i><span> 友情链接</span></a></li></ul></nav></div></header><div class="article_topbg" style="background-image: url('/assets/imgs/top_bg.jpg')"><div class="topbg_container"><h1 class="title">12.进程</h1><div class="info"><div class="article_meta"><div class="left"><span class="avatar"><img class="yu13_img_rotate" src="/assets/imgs/avatar.png" alt=""/><a href="/about">FY</a></span><span><i class="yufont icon-yingyong"></i><span>暂无分类</span></span><span><i class="yufont icon-rili"></i>2026-12-14</span></div></div></div></div></div><div class="container log_container clearfix"><div class="article_content left"> <div class="article_main"><article class="content"><div class="content_text article_text"> <h1 id="第-12-章：多进程并发服务器-——-进程、僵尸进程、信号处理与代码实现"><a href="#第-12-章：多进程并发服务器-——-进程、僵尸进程、信号处理与代码实现" class="headerlink" title="第 12 章：多进程并发服务器 —— 进程、僵尸进程、信号处理与代码实现"></a>第 12 章：多进程并发服务器 —— 进程、僵尸进程、信号处理与代码实现</h1><blockquote>
+<p>整理自第 12.1 ～ 12.6 课（讲师：冯老师），对应第 81 ～ 85 课。<br>代码按老师课堂讲解的思路还原，并修正了转写中的同音错字（”紫禁城”→”子进程”、”病炮服务器”→”并发服务器”、”套节制”→”套接字”、”signal 翘”→”SIGCHLD”、”淫弹”→”银弹”等）。<br>代码未在课堂上完整编译验证过的地方，文中都已注明。<br>老师这一章反复强调的一句话：<strong>找到瓶颈，把瓶颈往后推。</strong></p>
+</blockquote>
+<hr>
+<h2 id="目录"><a href="#目录" class="headerlink" title="目录"></a>目录</h2><ol>
+<li>为什么需要并发服务器（12.1）</li>
+<li>进程是什么（12.1）</li>
+<li>CPU 核数、进程号与 fork（12.2）</li>
+<li>僵尸进程（12.3）</li>
+<li>信号与信号处理（12.4）</li>
+<li>多进程并发服务器的由来（12.5）</li>
+<li>多进程并发服务器的实现（12.6）</li>
+<li>函数速查表</li>
+<li>易错点清单</li>
+<li>课堂说法与实际情况的几点补充</li>
+</ol>
+<hr>
+<h2 id="一、为什么需要并发服务器（12-1）"><a href="#一、为什么需要并发服务器（12-1）" class="headerlink" title="一、为什么需要并发服务器（12.1）"></a>一、为什么需要并发服务器（12.1）</h2><h3 id="1-1-顺序服务的排队问题"><a href="#1-1-顺序服务的排队问题" class="headerlink" title="1.1 顺序服务的排队问题"></a>1.1 顺序服务的排队问题</h3><p>之前写的回声服务器是<strong>一个接一个</strong>地服务客户端的：第一个客户端服务完，才轮到第二个。</p>
+<p>假设每个客户端平均只占 0.5 秒（已经很快了）：</p>
+<table>
+<thead>
+<tr>
+<th>排队位置</th>
+<th>要等多久</th>
+<th>用户感受</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>第 1 个</td>
+<td>0 秒</td>
+<td>瞬间响应，很满意</td>
+</tr>
+<tr>
+<td>第 2 个</td>
+<td>0.5 秒</td>
+<td>基本没感觉</td>
+</tr>
+<tr>
+<td>第 50 个</td>
+<td>25 秒</td>
+<td>已经受不了</td>
+</tr>
+<tr>
+<td>第 100 个</td>
+<td>50 秒</td>
+<td>以为服务器挂了</td>
+</tr>
+<tr>
+<td>第 200 个</td>
+<td>100 秒</td>
+<td>和死机没区别</td>
+</tr>
+</tbody></table>
+<p>老师给出的经验值：<strong>响应超过 3 秒，用户就会明显不满。</strong> 1～3 秒之间用户只觉得”有点卡”，超过 3 秒就不想用了。</p>
+<p>在局域网里只有十来个用户时这个问题不明显；但真实的广域网环境动辄成千上万用户（双十一的并发量甚至过亿），按排队的方式，后面的用户这辈子都轮不上。</p>
+<h3 id="1-2-并发服务器的目标"><a href="#1-2-并发服务器的目标" class="headerlink" title="1.2 并发服务器的目标"></a>1.2 并发服务器的目标</h3><p><strong>并发服务器</strong>：来 10 个用户就 10 个一起服务，来 100 个就 100 个一起服务，没有先来后到，所有人都能立刻得到响应。</p>
+<h3 id="1-3-并发为什么可行：通信慢，CPU-快"><a href="#1-3-并发为什么可行：通信慢，CPU-快" class="headerlink" title="1.3 并发为什么可行：通信慢，CPU 快"></a>1.3 并发为什么可行：通信慢，CPU 快</h3><p>一句话原理：<strong>网络程序中，数据通信占用的时间远远多于 CPU 运算的时间。</strong></p>
+<p>把一次”请求—处理—响应”拆开看：</p>
+<table>
+<thead>
+<tr>
+<th>环节</th>
+<th>耗时量级</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>网络通信（收发数据）</td>
+<td>毫秒级，甚至秒级</td>
+<td>用户觉得 0.1～0.5 秒内响应都可以接受；游戏要求高，5 毫秒就算非常好</td>
+</tr>
+<tr>
+<td>CPU 运算</td>
+<td>纳秒级</td>
+<td>2～4 GHz 的 CPU，每秒能执行几十亿条指令</td>
+</tr>
+</tbody></table>
+<p>毫秒和纳秒之间差了 6 个数量级，也就是<strong>上百万倍</strong>；按老师课上的粗略说法是”十万倍”。无论按哪个数，结论都一样：</p>
+<blockquote>
+<p>服务器处理完一个请求、把数据发出去之后，要等很久才收到下一条数据。这段等待时间里 CPU 是闲着的，完全可以去服务别的客户端。</p>
+</blockquote>
+<p>所以”向多个客户端提供服务”本身就是一种<strong>有效利用 CPU</strong> 的方式；而一次只服务一个客户端，CPU 大部分时间都在干等，是极大的浪费。</p>
+<h3 id="1-4-三种并发服务器模型"><a href="#1-4-三种并发服务器模型" class="headerlink" title="1.4 三种并发服务器模型"></a>1.4 三种并发服务器模型</h3><table>
+<thead>
+<tr>
+<th>模型</th>
+<th>做法</th>
+<th>本章状态</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>多进程服务器</td>
+<td>为每个客户端创建一个进程来服务</td>
+<td>本章重点</td>
+</tr>
+<tr>
+<td>多路复用服务器</td>
+<td>把多个 IO 对象（套接字）绑在一起统一管理</td>
+<td>后面讲 IO 复用时再学</td>
+</tr>
+<tr>
+<td>多线程服务器</td>
+<td>为每个客户端生成一个线程来服务</td>
+<td>后面讲线程时再学</td>
+</tr>
+</tbody></table>
+<p>三种模型的目的相同：解决并发能力问题。</p>
+<hr>
+<h2 id="二、进程是什么（12-1）"><a href="#二、进程是什么（12-1）" class="headerlink" title="二、进程是什么（12.1）"></a>二、进程是什么（12.1）</h2><h3 id="2-1-定义"><a href="#2-1-定义" class="headerlink" title="2.1 定义"></a>2.1 定义</h3><p>老师给的定义：<strong>进程是占用内存空间的、正在运行的程序。</strong></p>
+<p>这个定义有两个条件，缺一不可：</p>
+<table>
+<thead>
+<tr>
+<th>条件</th>
+<th>反例</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>是程序</td>
+<td>一个 Word 文档不是进程，它只是数据，没有可执行的代码</td>
+</tr>
+<tr>
+<td>正在运行</td>
+<td>躺在硬盘上没双击的 <code>PlantsVsZombies.exe</code> 只是程序，不是进程</td>
+</tr>
+<tr>
+<td>占用内存空间</td>
+<td>属于某个进程内部、不单独占内存空间的执行流（线程）不算进程</td>
+</tr>
+</tbody></table>
+<p>双击图标后发生了什么：操作系统把程序从硬盘加载到内存、给它开辟内存空间、然后按指令开始执行——这时它才成为进程。同一个程序开三次，就是三个进程，各占一份内存。</p>
+<p>日常例子：同时开着文档编辑软件、音乐播放器、微信，就是三个进程在同时运行。你不觉得卡，是因为你的操作速度（分钟级打字）和 CPU 的运算速度（纳秒级）差得太远，CPU 在几个进程之间切换了上百万次，你完全感觉不到。</p>
+<h3 id="2-2-进程的两个特征"><a href="#2-2-进程的两个特征" class="headerlink" title="2.2 进程的两个特征"></a>2.2 进程的两个特征</h3><p><strong>① 每个进程都有一个 ID（PID），并且全局可见。</strong></p>
+<p>不管什么操作系统，每个进程在系统里都有一个编号。老师对比说线程的 ID 不是全局可见的，只在进程内部有意义。</p>
+<p><strong>② 进程的内存空间是独立的。</strong></p>
+<p>原则上，一个进程不能访问另一个进程的内存，访问就是错误。例外是调试器：gdb 本身是一个进程，却可以读被调试程序的变量、堆、栈、指令——因为调试器有特殊权限。gdb 和被调试程序是两个独立的进程，这一点要分清。</p>
+<h3 id="2-3-操作系统视角"><a href="#2-3-操作系统视角" class="headerlink" title="2.3 操作系统视角"></a>2.3 操作系统视角</h3><p>从操作系统的角度看，<strong>进程是程序流的基本单位</strong>。创建多个进程，操作系统就会让它们”同时”运行。一个程序运行过程中还会派生出其他进程（主进程、子进程），每个进程干不同的事。</p>
+<hr>
+<h2 id="三、CPU-核数、进程号与-fork（12-2）"><a href="#三、CPU-核数、进程号与-fork（12-2）" class="headerlink" title="三、CPU 核数、进程号与 fork（12.2）"></a>三、CPU 核数、进程号与 fork（12.2）</h2><h3 id="3-1-核数和进程数的关系"><a href="#3-1-核数和进程数的关系" class="headerlink" title="3.1 核数和进程数的关系"></a>3.1 核数和进程数的关系</h3><ul>
+<li>核的个数 &#x3D; <strong>可以真正同时运行</strong>的进程数。</li>
+<li>进程数超过核数时，进程将<strong>分时</strong>使用 CPU，此时 CPU 满负荷运转，但用户会感觉所有进程在同时运行。</li>
+<li>核越多，这种”同时”的感觉越流畅。</li>
+</ul>
+<p>老师的比喻：每个进程像一张写满指令的”卡条”，每个核像一台”读卡器”。一个 CPU 可以有多个核，就能同时插多张卡条。</p>
+<h3 id="3-2-分时是怎么做到的"><a href="#3-2-分时是怎么做到的" class="headerlink" title="3.2 分时是怎么做到的"></a>3.2 分时是怎么做到的</h3><p>实际情况是：要运行的进程远远多于核数。比如 4 核 8 线程的 i7-7700HQ，机器上却跑着几百上千个进程。</p>
+<p>做法是<strong>保存现场再切换</strong>：</p>
+<ol>
+<li>进程 A 运行到需要等网络、等输入、等显示的地方；</li>
+<li>操作系统把 A 的整个运行环境打包保存到内存，放到一边（挂起）；</li>
+<li>把进程 B 调进来运行；</li>
+<li>B 也卡住等待时，再换回 A 或换下一个。</li>
+</ol>
+<p>因为 CPU 够快，在”秒级”的人类世界里，每次操作都像被瞬间响应。老师用”小丑抛接石头”作比喻：只要手够快，同时抛着上百个石头也不会掉。</p>
+<h3 id="3-3-进程号（PID）"><a href="#3-3-进程号（PID）" class="headerlink" title="3.3 进程号（PID）"></a>3.3 进程号（PID）</h3><ul>
+<li><code>p</code> &#x3D; process（进程），<code>id</code> &#x3D; 编号，所以叫 PID。</li>
+<li>在 Linux 中 PID 是整数，<strong>1 号分给 init 进程</strong>（系统启动的第一个进程），普通进程拿不到 1 号。</li>
+<li>PID <strong>不连续</strong>。因为进程在不断创建、结束，编号被用过就跳过。例如 <code>ps</code> 里看到 1 号之后直接是 28 号，中间 27 个进程已经结束了。</li>
+<li>编号有上限，一般默认是 <strong>32767</strong>，用完后从头找空着的编号继续分配，所以 PID 有时反而会变小。</li>
+<li>查看进程：<code>ps aux</code>、<code>ps -al</code>，会列出每个进程的 PID 和状态。</li>
+</ul>
+<h3 id="3-4-fork：创建进程"><a href="#3-4-fork：创建进程" class="headerlink" title="3.4 fork：创建进程"></a>3.4 fork：创建进程</h3><p>在 Linux 上，<code>fork</code> 实际是通过更底层的 <code>clone</code> 函数实现的。<code>clone</code> 是 Linux 上创建进程和线程都要用的系统调用，参数复杂，老师提到会在高级课里讲。</p>
+<p><code>fork</code> 做的事：<strong>程序执行到 <code>fork</code> 这一行时，把自己分裂成两个进程</strong>——一个父进程，一个子进程。</p>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>父进程</th>
+<th>子进程</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>内存内容</td>
+<td>原来的代码、数据、堆、栈</td>
+<td>几乎完全一样的副本</td>
+</tr>
+<tr>
+<td><code>fork</code> 的返回值</td>
+<td><strong>子进程的 PID</strong>（大于 0）</td>
+<td><strong>0</strong></td>
+</tr>
+<tr>
+<td>创建失败时</td>
+<td>返回 -1（内存不足、进程数达上限等）</td>
+<td>不会创建出来</td>
+</tr>
+</tbody></table>
+<p>两个进程的内存”几乎完全一样”，唯一确定不同的就是返回值。之后两个进程各自拥有完全独立的内存，子进程访问不到父进程的内存，只能访问自己那份副本。</p>
+<p>标准写法：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">pid_t</span> pid = fork();</span><br><span class="line"></span><br><span class="line"><span class="keyword">if</span> (pid == <span class="number">-1</span>) &#123;</span><br><span class="line">    <span class="comment">/* 创建失败 */</span></span><br><span class="line">&#125; <span class="keyword">else</span> <span class="keyword">if</span> (pid == <span class="number">0</span>) &#123;</span><br><span class="line">    <span class="comment">/* 子进程：干自己的活 */</span></span><br><span class="line">&#125; <span class="keyword">else</span> &#123;</span><br><span class="line">    <span class="comment">/* 父进程：pid 就是子进程的编号 */</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h3 id="3-5-在循环里-fork-的陷阱"><a href="#3-5-在循环里-fork-的陷阱" class="headerlink" title="3.5 在循环里 fork 的陷阱"></a>3.5 在循环里 fork 的陷阱</h3><p>这是 12.6 课上一开始就强调的问题。如果在 <code>for</code> 循环里 <code>fork</code>，而子进程不跳出循环，子进程会继续循环、继续 <code>fork</code> 出孙进程，进程数会<strong>按指数增长</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>循环轮次</th>
+<th>不 break 时的进程数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>第 1 轮</td>
+<td>2</td>
+</tr>
+<tr>
+<td>第 2 轮</td>
+<td>4</td>
+</tr>
+<tr>
+<td>第 3 轮</td>
+<td>8</td>
+</tr>
+<tr>
+<td>第 n 轮</td>
+<td>2 的 n 次方</td>
+</tr>
+</tbody></table>
+<p>解决办法：<strong>子进程处理完自己的事情后必须 <code>break</code>（或直接 <code>exit</code>）跳出循环</strong>，让循环只由父进程执行，这样创建的数量才可控。</p>
+<p>正确写法（12.6 课测试程序的结构）：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">int</span> i;</span><br><span class="line"><span class="keyword">for</span> (i = <span class="number">0</span>; i &lt; <span class="number">5</span>; i++) &#123;</span><br><span class="line">    <span class="type">pid_t</span> pid = fork();</span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> (pid &gt; <span class="number">0</span>) &#123;</span><br><span class="line">        <span class="keyword">continue</span>;               <span class="comment">/* 父进程：回去继续 fork 下一个 */</span></span><br><span class="line">    &#125; <span class="keyword">else</span> <span class="keyword">if</span> (pid == <span class="number">0</span>) &#123;</span><br><span class="line">        start_client();         <span class="comment">/* 子进程：启动一个客户端 */</span></span><br><span class="line">        <span class="keyword">break</span>;                  <span class="comment">/* 关键：子进程必须跳出循环 */</span></span><br><span class="line">    &#125; <span class="keyword">else</span> &#123;</span><br><span class="line">        perror(<span class="string">&quot;fork&quot;</span>);</span><br><span class="line">        <span class="keyword">break</span>;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<hr>
+<h2 id="四、僵尸进程（12-3）"><a href="#四、僵尸进程（12-3）" class="headerlink" title="四、僵尸进程（12.3）"></a>四、僵尸进程（12.3）</h2><h3 id="4-1-什么是僵尸进程"><a href="#4-1-什么是僵尸进程" class="headerlink" title="4.1 什么是僵尸进程"></a>4.1 什么是僵尸进程</h3><p>创建进程和销毁进程要成对出现，就像打开文件要关闭文件一样。</p>
+<p>子进程运行完 <code>main</code> 函数（<code>return</code>）或调用 <code>exit</code> 后，<strong>并不会立刻被销毁</strong>：</p>
+<ol>
+<li>子进程的返回值先交给操作系统保存；</li>
+<li>子进程进入”僵尸”状态，等待父进程来取这个返回值；</li>
+<li>父进程取走返回值后，操作系统才彻底销毁子进程。</li>
+</ol>
+<p>处于”已经结束、但返回值还没被父进程取走”这个中间状态的进程，就是<strong>僵尸进程</strong>（zombie）。</p>
+<p>为什么要多此一举？因为子进程可能是异常结束的，父进程需要知道它是怎么结束的（正常退出、被哪个信号杀死、返回值是多少）。如果子进程一结束就立刻消失，父进程就没机会查这些信息了。老师类比 TCP 断开连接时的 <code>TIME_WAIT</code> 状态：看起来已经结束了，但还要停留一会儿，等对方确认。</p>
+<h3 id="4-2-为什么必须由父进程”主动”来取"><a href="#4-2-为什么必须由父进程”主动”来取" class="headerlink" title="4.2 为什么必须由父进程”主动”来取"></a>4.2 为什么必须由父进程”主动”来取</h3><p>操作系统不会主动把返回值塞给父进程，因为：</p>
+<ul>
+<li>操作系统不知道父进程此刻在干什么；</li>
+<li>传递返回值必然要修改父进程的内存，如果父进程没准备好（比如给了一个空指针来承接），程序会崩溃；</li>
+<li>如果是操作系统主动修改导致崩溃，那就是系统级错误；而父进程主动来取时出错，只是用户程序自己的问题，最多结束这个进程。</li>
+</ul>
+<p>所以规则是：<strong>谁创建，谁回收。</strong> 父进程不主动来取，操作系统就一直保存着，子进程就一直处于僵尸状态。</p>
+<h3 id="4-3-僵尸进程的危害"><a href="#4-3-僵尸进程的危害" class="headerlink" title="4.3 僵尸进程的危害"></a>4.3 僵尸进程的危害</h3><p>僵尸进程已经不干活了（给它发任何信号都不理会），但它仍然占着：</p>
+<ul>
+<li><strong>进程号</strong>（PID 数量有限，默认上限 32767，部分系统 65535）</li>
+<li><strong>一部分内存</strong></li>
+</ul>
+<p>程序写不好产生大量僵尸进程，会导致进程号耗尽、无法创建新进程。</p>
+<p>对服务器来说这个问题尤其严重：服务器主进程会长时间运行（一两个月甚至更久），期间不断为客户端派生子进程；如果不回收，僵尸进程会越积越多，总有一刻 <code>fork</code> 失败、服务器崩溃。<strong>最麻烦的是这种崩溃很难排查</strong>：代码逻辑全是通的，单步调试也触发不了，日志里前一秒还一切正常，后一秒 <code>fork</code> 就创建不出进程了。还可能连带把同一台机器上的数据库等其他服务一起拖垮。</p>
+<h3 id="4-4-课堂实验：制造一个僵尸进程"><a href="#4-4-课堂实验：制造一个僵尸进程" class="headerlink" title="4.4 课堂实验：制造一个僵尸进程"></a>4.4 课堂实验：制造一个僵尸进程</h3><p>思路：父进程 <code>fork</code> 出子进程后自己 <code>sleep(30)</code>，30 秒内不取子进程状态；子进程打印一行行号后立刻结束。</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">/* zombie.c —— 制造僵尸进程（按课堂思路还原） */</span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdlib.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;unistd.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="type">pid_t</span> pid = fork();</span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> (pid &gt; <span class="number">0</span>) &#123;</span><br><span class="line">        <span class="comment">/* 父进程：休眠 30 秒，期间不去回收子进程 */</span></span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;parent pid=%d, child pid=%d\n&quot;</span>, getpid(), pid);</span><br><span class="line">        sleep(<span class="number">30</span>);</span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;parent wake up\n&quot;</span>);</span><br><span class="line">    &#125; <span class="keyword">else</span> <span class="keyword">if</span> (pid == <span class="number">0</span>) &#123;</span><br><span class="line">        <span class="comment">/* 子进程：打印行号证明自己运行过，然后马上结束 */</span></span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;child running at line %d\n&quot;</span>, __LINE__);</span><br><span class="line">        <span class="built_in">exit</span>(<span class="number">-1</span>);         <span class="comment">/* 立刻结束，变成僵尸，等父进程来取状态 */</span></span><br><span class="line">    &#125; <span class="keyword">else</span> &#123;</span><br><span class="line">        perror(<span class="string">&quot;fork&quot;</span>);</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>观察方法（需要另开一个终端）：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">gcc zombie.c -o zombie</span><br><span class="line">./zombie &amp;              <span class="comment"># 放到后台运行</span></span><br><span class="line">ps -al                  <span class="comment"># 查看进程状态</span></span><br></pre></td></tr></table></figure>
+
+<p>会看到类似输出（数字每次不同）：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">S  ...  ./zombie        ← 父进程，状态 S</span><br><span class="line">Z  ...  [zombie] &lt;defunct&gt;   ← 子进程，状态 Z</span><br></pre></td></tr></table></figure>
+
+<table>
+<thead>
+<tr>
+<th>状态字母</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>R</code></td>
+<td>running，正在运行</td>
+</tr>
+<tr>
+<td><code>S</code></td>
+<td>sleeping，休眠（如 <code>sleep</code>、等待输入）</td>
+</tr>
+<tr>
+<td><code>Z</code></td>
+<td>zombie，僵尸进程</td>
+</tr>
+<tr>
+<td><code>D</code></td>
+<td>不可中断的休眠（通常在等磁盘 IO）</td>
+</tr>
+<tr>
+<td><code>T</code></td>
+<td>被暂停（如按了 Ctrl+Z）</td>
+</tr>
+</tbody></table>
+<p>30 秒后父进程醒来并退出，僵尸进程随之消失，<code>ps</code> 里就看不到 <code>Z</code> 了。</p>
+<blockquote>
+<p>补充说明：<code>exit(-1)</code> 实际传给父进程的状态码是 255，因为状态码只取低 8 位。想表示失败，习惯写 <code>exit(1)</code>。</p>
+</blockquote>
+<hr>
+<h2 id="五、信号与信号处理（12-4）"><a href="#五、信号与信号处理（12-4）" class="headerlink" title="五、信号与信号处理（12.4）"></a>五、信号与信号处理（12.4）</h2><h3 id="5-1-为什么需要信号"><a href="#5-1-为什么需要信号" class="headerlink" title="5.1 为什么需要信号"></a>5.1 为什么需要信号</h3><p>上一节说父进程要主动回收子进程，用 <code>wait</code> &#x2F; <code>waitpid</code>。但有两个问题：</p>
+<ol>
+<li><strong>父进程不知道子进程什么时候结束。</strong> 比如浏览器为每个网页标签开一个子进程，网页脚本什么时候跑完，取决于对方网站，谁也说不准。</li>
+<li><strong>直接调用 <code>waitpid</code> 会阻塞</strong>，父进程就一直卡在那里，什么都干不了。父进程（比如浏览器主进程）还有很多事要做：显示页面、响应点击、渲染图像。</li>
+</ol>
+<p>那就需要有人<strong>在子进程结束时通知父进程一声</strong>。谁知道子进程结束了？只有操作系统——子进程终止时必须通知操作系统，操作系统才能把它改成僵尸状态。</p>
+<p>这个”通知”机制就是<strong>信号</strong>。</p>
+<h3 id="5-2-信号的定义"><a href="#5-2-信号的定义" class="headerlink" title="5.2 信号的定义"></a>5.2 信号的定义</h3><blockquote>
+<p><strong>信号</strong>：特定事件发生时，由操作系统向进程发送的信息。<br><strong>信号处理</strong>：进程为了响应该信号而执行的自定义操作。</p>
+</blockquote>
+<p>要点：</p>
+<ul>
+<li>信号是<strong>操作系统</strong>发的，不是随便谁都能发；</li>
+<li>只在<strong>特定事件</strong>发生时才发，例如”子进程结束””定时器到时间””用户按了 Ctrl+C”；</li>
+<li>Linux 标准信号编号是 1～31（老师说的”理论上 31 种”），另有 34～64 号实时信号；</li>
+<li>不处理的信号交给系统<strong>默认处理</strong>（大多数默认动作是终止进程）。</li>
+</ul>
+<h3 id="5-3-信号的执行过程"><a href="#5-3-信号的执行过程" class="headerlink" title="5.3 信号的执行过程"></a>5.3 信号的执行过程</h3><p>父进程在创建子进程之前，先向操作系统”登记”：<strong>“子进程结束时，请调用我这个函数。”</strong> 这个登记动作叫<strong>信号注册</strong>。</p>
+<p>之后的过程：</p>
+<ol>
+<li>父进程正常干活；</li>
+<li>子进程结束，操作系统向父进程发送 <code>SIGCHLD</code>；</li>
+<li>操作系统<strong>暂停</strong>父进程当前正在执行的线程（通常是主线程），转去执行登记的处理函数；</li>
+<li>处理函数执行完，被暂停的线程<strong>恢复</strong>，从刚才停下的地方继续运行。</li>
+</ol>
+<p>老师比喻：先给操作系统留一个电话号码，事情发生了它打给你；你放下手头的活接个电话，处理完再继续干活。</p>
+<h3 id="5-4-常用信号"><a href="#5-4-常用信号" class="headerlink" title="5.4 常用信号"></a>5.4 常用信号</h3><table>
+<thead>
+<tr>
+<th>信号</th>
+<th>编号（x86 Linux）</th>
+<th>触发时机</th>
+<th>典型用途</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>SIGCHLD</code></td>
+<td>17</td>
+<td>子进程结束（或被暂停&#x2F;恢复）</td>
+<td>通知父进程回收子进程</td>
+</tr>
+<tr>
+<td><code>SIGALRM</code></td>
+<td>14</td>
+<td><code>alarm()</code> 设定的时间到了</td>
+<td>定时、计时</td>
+</tr>
+<tr>
+<td><code>SIGINT</code></td>
+<td>2</td>
+<td>命令行下按 Ctrl+C</td>
+<td>优雅退出：保存数据、关闭文件和数据库后再退出</td>
+</tr>
+<tr>
+<td><code>SIGKILL</code></td>
+<td>9</td>
+<td><code>kill -9</code></td>
+<td>强制杀死，<strong>不能被捕获或忽略</strong></td>
+</tr>
+<tr>
+<td><code>SIGTERM</code></td>
+<td>15</td>
+<td><code>kill</code> 默认发送</td>
+<td>请求进程退出，可以被捕获</td>
+</tr>
+<tr>
+<td><code>SIGSEGV</code></td>
+<td>11</td>
+<td>非法访问内存（段错误）</td>
+<td>服务器记录日志，避免整个程序崩溃</td>
+</tr>
+</tbody></table>
+<p>关于 Ctrl+C：只在命令行模式下有效。在 Windows 或图形界面程序里，Ctrl+C 会被当成普通按键传给窗口，不会产生 <code>SIGINT</code>。</p>
+<p>处理 Ctrl+C 的意义：如果不注册处理函数，操作系统直接把程序”拖去火化”，没保存的数据就丢了；注册之后可以从容地”写好遗嘱”——保存文件、关闭数据库——再退出，下次启动不会发现数据不对。</p>
+<p>服务器关注 <code>SIGSEGV</code> 的原因类似：某个线程处理某个客户端时出错，最好只结束这一个线程、记录日志，让其他用户继续使用，而不是整个服务器崩溃、所有人掉线。</p>
+<h3 id="5-5-signal-函数：注册信号"><a href="#5-5-signal-函数：注册信号" class="headerlink" title="5.5 signal 函数：注册信号"></a>5.5 signal 函数：注册信号</h3><p><code>signal</code> 的原型看上去很吓人：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">void</span> (*signal(<span class="type">int</span> signo, <span class="type">void</span> (*func)(<span class="type">int</span>)))(<span class="type">int</span>);</span><br></pre></td></tr></table></figure>
+
+<p>老师教了一个拆解方法：先用 <code>typedef</code> 给”函数指针类型”起个名字。</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">/* 定义一种类型：指向&quot;参数是 int、没有返回值&quot;的函数的指针 */</span></span><br><span class="line"><span class="keyword">typedef</span> <span class="title function_">void</span> <span class="params">(*<span class="type">signal_handler_t</span>)</span><span class="params">(<span class="type">int</span>)</span>;</span><br></pre></td></tr></table></figure>
+
+<p>于是 <code>signal</code> 可以等价地写成：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">signal_handler_t</span> <span class="title function_">signal</span><span class="params">(<span class="type">int</span> signo, <span class="type">signal_handler_t</span> func)</span>;</span><br></pre></td></tr></table></figure>
+
+<p>这样一眼就能看清：</p>
+<table>
+<thead>
+<tr>
+<th>部分</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>参数 <code>signo</code></td>
+<td>要关注哪个信号，如 <code>SIGALRM</code>、<code>SIGINT</code>、<code>SIGCHLD</code></td>
+</tr>
+<tr>
+<td>参数 <code>func</code></td>
+<td>该信号发生时要调用的函数的<strong>地址</strong>（函数名就是地址）</td>
+</tr>
+<tr>
+<td>返回值</td>
+<td>注册<strong>之前</strong>这个信号对应的处理函数地址；出错返回 <code>SIG_ERR</code></td>
+</tr>
+</tbody></table>
+<p>注意处理函数的格式必须是：<strong>参数为一个 <code>int</code>，返回值为 <code>void</code></strong>。</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">void</span> 处理函数名(<span class="type">int</span> sig)</span><br><span class="line">&#123;</span><br><span class="line">    ...</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>参数 <code>sig</code> 就是触发这次调用的信号编号。如果把多个信号注册到同一个函数，就可以在函数里用 <code>switch (sig)</code> 区分是谁触发的。</p>
+<h3 id="5-6-alarm-函数：定时器"><a href="#5-6-alarm-函数：定时器" class="headerlink" title="5.6 alarm 函数：定时器"></a>5.6 alarm 函数：定时器</h3><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">unsigned</span> <span class="type">int</span> <span class="title function_">alarm</span><span class="params">(<span class="type">unsigned</span> <span class="type">int</span> seconds)</span>;</span><br></pre></td></tr></table></figure>
+
+<ul>
+<li>作用：<code>seconds</code> 秒后向本进程发送 <code>SIGALRM</code>。</li>
+<li>参数为 0 表示取消之前设定的定时器。</li>
+<li>返回值：之前设定的定时器还剩多少秒，没有则返回 0。</li>
+<li>只能精确到秒，不够快；要毫秒级定时得用其他函数。</li>
+</ul>
+<p>如果希望每隔 2 秒触发一次，就在处理函数里再调用一次 <code>alarm(2)</code>，形成循环。</p>
+<h3 id="5-7-课堂代码：同时处理-SIGALRM-和-SIGINT"><a href="#5-7-课堂代码：同时处理-SIGALRM-和-SIGINT" class="headerlink" title="5.7 课堂代码：同时处理 SIGALRM 和 SIGINT"></a>5.7 课堂代码：同时处理 SIGALRM 和 SIGINT</h3><p>老师把两个信号注册到同一个函数，用 <code>switch</code> 分发；并在处理函数里打印线程号和进程号，验证”处理函数是在主线程里执行的”。</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">/* signal_demo.c —— 按课堂思路还原，编译时加上 -lpthread */</span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdlib.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;unistd.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;signal.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;pthread.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="comment">/* 两个信号共用一个处理函数，用参数 sig 区分 */</span></span><br><span class="line"><span class="type">void</span> <span class="title function_">signal_func</span><span class="params">(<span class="type">int</span> sig)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="keyword">switch</span> (sig) &#123;</span><br><span class="line">    <span class="keyword">case</span> SIGALRM:</span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;SIGALRM   tid=%lu pid=%d\n&quot;</span>,</span><br><span class="line">               (<span class="type">unsigned</span> <span class="type">long</span>)pthread_self(), getpid());</span><br><span class="line">        alarm(<span class="number">2</span>);                       <span class="comment">/* 再设一次，2 秒后再触发 */</span></span><br><span class="line">        <span class="keyword">break</span>;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">case</span> SIGINT:</span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;Ctrl+C pressed\n&quot;</span>);</span><br><span class="line">        <span class="built_in">exit</span>(<span class="number">0</span>);                        <span class="comment">/* 体面地退出 */</span></span><br><span class="line">        <span class="keyword">break</span>;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">void</span>)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;main      tid=%lu pid=%d\n&quot;</span>,</span><br><span class="line">           (<span class="type">unsigned</span> <span class="type">long</span>)pthread_self(), getpid());</span><br><span class="line"></span><br><span class="line">    signal(SIGALRM, signal_func);       <span class="comment">/* 注册定时信号 */</span></span><br><span class="line">    signal(SIGINT,  signal_func);       <span class="comment">/* 注册 Ctrl+C */</span></span><br><span class="line">    alarm(<span class="number">2</span>);                           <span class="comment">/* 启动第一次定时 */</span></span><br><span class="line"></span><br><span class="line">    <span class="keyword">while</span> (<span class="number">1</span>) &#123;</span><br><span class="line">        sleep(<span class="number">3</span>);</span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;main thread is running, tid=%lu\n&quot;</span>,</span><br><span class="line">               (<span class="type">unsigned</span> <span class="type">long</span>)pthread_self());</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>运行现象：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">main      tid=140099... pid=8912</span><br><span class="line">SIGALRM   tid=140099... pid=8912      ← 2 秒</span><br><span class="line">main thread is running ...            ← 和 SIGALRM 交替打印</span><br><span class="line">SIGALRM   tid=140099... pid=8912</span><br><span class="line">...</span><br><span class="line">Ctrl+C pressed                        ← 按 Ctrl+C 后结束</span><br></pre></td></tr></table></figure>
+
+<p>两个结论：</p>
+<ol>
+<li>处理函数里打印的线程号和 <code>main</code> 里的<strong>完全一致</strong>——处理函数不是在”另一个线程”里跑，而是把主线程暂停后，由主线程去执行，执行完再恢复。</li>
+<li>主循环写的 <code>sleep(3)</code> 并没有真的每 3 秒打印一次，而是和 2 秒的 <code>SIGALRM</code> 保持一致的间隔。原因是<strong>信号会打断 <code>sleep</code></strong>：信号到来时，操作系统必须先把阻塞中的线程唤醒才能执行处理函数；处理函数返回后，<code>sleep</code> 不会接着睡满剩下的时间，而是提前返回。</li>
+</ol>
+<blockquote>
+<p>更准确的说法：Linux 上 <code>sleep</code> 通常是用 <code>nanosleep</code> 实现的，信号处理函数执行完后，被中断的系统调用要么报错 <code>EINTR</code> 返回，要么自动重启，取决于 <code>sigaction</code> 里是否设置了 <code>SA_RESTART</code>。老师说的”<code>sleep</code> 内部在等 <code>alarm</code> 信号”是帮助理解的简化说法。</p>
+</blockquote>
+<p><strong>使用信号要注意</strong>：信号有好处（操作系统帮你通知），也有副作用（打断休眠、打断阻塞中的系统调用）。用不到的信号不要随便注册。</p>
+<h3 id="5-8-sigaction：更可靠的注册方式"><a href="#5-8-sigaction：更可靠的注册方式" class="headerlink" title="5.8 sigaction：更可靠的注册方式"></a>5.8 sigaction：更可靠的注册方式</h3><p>12.6 课写服务器时老师改用 <code>sigaction</code>。它和 <code>signal</code> 功能相同，但行为更明确、更可移植，服务器代码里推荐用它。</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">int</span> <span class="title function_">sigaction</span><span class="params">(<span class="type">int</span> signo, <span class="type">const</span> <span class="keyword">struct</span> sigaction *act, <span class="keyword">struct</span> sigaction *oldact)</span>;</span><br></pre></td></tr></table></figure>
+
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>signo</code></td>
+<td>要注册的信号，如 <code>SIGCHLD</code></td>
+</tr>
+<tr>
+<td><code>act</code></td>
+<td>新的处理方式；不想设置就传 <code>NULL</code></td>
+</tr>
+<tr>
+<td><code>oldact</code></td>
+<td>用来保存原来的处理方式；不关心就传 <code>NULL</code></td>
+</tr>
+<tr>
+<td>返回值</td>
+<td>成功 0，失败 -1</td>
+</tr>
+</tbody></table>
+<p><code>struct sigaction</code> 的常用成员：</p>
+<table>
+<thead>
+<tr>
+<th>成员</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>sa_handler</code></td>
+<td>处理函数的地址，格式同样是 <code>void 函数名(int)</code></td>
+</tr>
+<tr>
+<td><code>sa_mask</code></td>
+<td>执行处理函数期间，额外要屏蔽哪些信号</td>
+</tr>
+<tr>
+<td><code>sa_flags</code></td>
+<td>选项，一般填 0；填 <code>SA_RESTART</code> 可让被信号打断的系统调用自动重启</td>
+</tr>
+</tbody></table>
+<p>固定写法：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="class"><span class="keyword">struct</span> <span class="title">sigaction</span> <span class="title">act</span>;</span></span><br><span class="line"></span><br><span class="line">act.sa_handler = read_childproc;   <span class="comment">/* 指定处理函数 */</span></span><br><span class="line">sigemptyset(&amp;act.sa_mask);         <span class="comment">/* 不额外屏蔽任何信号 */</span></span><br><span class="line">act.sa_flags   = <span class="number">0</span>;                <span class="comment">/* 不设特殊选项 */</span></span><br><span class="line"></span><br><span class="line">sigaction(SIGCHLD, &amp;act, <span class="literal">NULL</span>);    <span class="comment">/* 登记：子进程结束时调用 read_childproc */</span></span><br></pre></td></tr></table></figure>
+
+<p>老师课上踩的一个坑：在 glibc 的头文件里，<code>sigaction</code> 结构体内部把成员名 <code>sa_handler</code> 写成了 <code>handler</code> 的宏替换。如果把自己的处理函数命名为 <code>handler</code>，写 <code>act.sa_handler = handler;</code> 时宏会被强制替换，导致语法错误。<strong>处理函数不要起名叫 <code>handler</code></strong>，老师改名为 <code>read_childproc</code>。</p>
+<hr>
+<h2 id="六、多进程并发服务器的由来（12-5）"><a href="#六、多进程并发服务器的由来（12-5）" class="headerlink" title="六、多进程并发服务器的由来（12.5）"></a>六、多进程并发服务器的由来（12.5）</h2><h3 id="6-1-旧写法的瓶颈：处理时间-×-用户数"><a href="#6-1-旧写法的瓶颈：处理时间-×-用户数" class="headerlink" title="6.1 旧写法的瓶颈：处理时间 × 用户数"></a>6.1 旧写法的瓶颈：处理时间 × 用户数</h3><p>之前的服务器是一个接一个处理的。假设每个客户端处理只要 1 毫秒（每秒能处理 1000 个）：</p>
+<table>
+<thead>
+<tr>
+<th>每秒涌入的用户数</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1000</td>
+<td>刚好维持平衡</td>
+</tr>
+<tr>
+<td>不到 1000</td>
+<td>服务器还有空闲</td>
+</tr>
+<tr>
+<td>10000</td>
+<td>处理完要 10 秒，积压越来越多</td>
+</tr>
+</tbody></table>
+<p>积压的后果：大量用户卡在”连接中”。连接排队有一定时限（老师举例约 30 秒），超时后连接失效，用户看到的就是”连不上”。用户重试三次连不上，基本就不会再用这个应用了。</p>
+<p>老师顺带给了一个用户量级的参考：一千是最起码的量级，一万很常见，十万到三十万属于小应用，百万算有一定影响力，千万算大型，过亿是顶流（微信、抖音这一类）。</p>
+<h3 id="6-2-靠升级硬件解决不了"><a href="#6-2-靠升级硬件解决不了" class="headerlink" title="6.2 靠升级硬件解决不了"></a>6.2 靠升级硬件解决不了</h3><p>把处理能力提高 10 倍，意味着 CPU 要从 2 核 2 GHz 升到 20 核，或者 10 核 4 GHz。CPU 频率很难翻倍，核数堆上去成本很高。就算硬件提高 5 倍，从 10 秒缩到 2 秒，仍然赶不上每秒 1 万个新用户，积压照样增长。</p>
+<h3 id="6-3-新思路：每个客户端一个进程"><a href="#6-3-新思路：每个客户端一个进程" class="headerlink" title="6.3 新思路：每个客户端一个进程"></a>6.3 新思路：每个客户端一个进程</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">       ┌─ 子进程 1 ──── 客户端 1  （可能要通信 10 秒）</span><br><span class="line">服务器 ─┼─ 子进程 2 ──── 客户端 2  （可能要通信 10 秒）</span><br><span class="line">       └─ 父进程 ───── 回到 accept，等待下一个客户端</span><br></pre></td></tr></table></figure>
+
+<p>流程：</p>
+<ol>
+<li>客户端 1 连上来，父进程 <code>fork</code> 出一个子进程，由子进程负责和客户端 1 收发数据；</li>
+<li>父进程<strong>立刻回到 <code>accept</code></strong>，等下一个客户端；</li>
+<li>客户端 2 连上来，再 <code>fork</code> 一个子进程服务它；</li>
+<li>以此类推。</li>
+</ol>
+<p>这样，唯一的等待点只剩 <code>fork</code> 本身。<code>fork</code> 是纯内存操作，通常远低于 1 毫秒。每个客户端哪怕要通信 10 秒，也只影响服务它的那个子进程，不影响父进程接入新用户。</p>
+<h3 id="6-4-瓶颈从-CPU-变成了内存"><a href="#6-4-瓶颈从-CPU-变成了内存" class="headerlink" title="6.4 瓶颈从 CPU 变成了内存"></a>6.4 瓶颈从 CPU 变成了内存</h3><p>没有”银弹”（既能杀吸血鬼又能杀狼人的子弹）——软件里没有万能方案，升级永无止境。</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>旧的顺序服务器</th>
+<th>多进程服务器</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>瓶颈</td>
+<td>CPU 处理速度</td>
+<td>同时在线的用户数（每个用户占一个进程，每个进程占一份内存）</td>
+</tr>
+<tr>
+<td>提升难度</td>
+<td>很难（CPU 频率上不去）</td>
+<td>相对容易（加内存条）</td>
+</tr>
+</tbody></table>
+<p>用户长期在线不退出，同时在线数就暴增，每个进程都占内存，内存被急剧消耗。但内存好扩：8 GB → 16 GB → 32 GB → 64 GB → 128 GB → 256 GB → 512 GB，云服务器花钱就能加，物理服务器插内存条即可（刀片服务器常见 4、8、16 个插槽）。</p>
+<p>老师给出的升级路线：</p>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>技术</th>
+<th>能接纳的量级</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>之前</td>
+<td>顺序服务器</td>
+<td>多个客户端</td>
+</tr>
+<tr>
+<td>本章</td>
+<td>多进程</td>
+<td>大量</td>
+</tr>
+<tr>
+<td>之后</td>
+<td>多线程（每个连接占用内存更小）</td>
+<td>海量</td>
+</tr>
+<tr>
+<td>再之后</td>
+<td>IO 复用</td>
+<td>天量</td>
+</tr>
+</tbody></table>
+<h3 id="6-5-这一章的思路"><a href="#6-5-这一章的思路" class="headerlink" title="6.5 这一章的思路"></a>6.5 这一章的思路</h3><p>服务器开发大部分时候是在<strong>优化</strong>，而不是从零写。优化的方法就一句话：</p>
+<blockquote>
+<p><strong>找到瓶颈，把瓶颈往后推。</strong></p>
+</blockquote>
+<p>顺序服务器的瓶颈是”处理客户端时卡住不能接下一个”；把处理工作交给子进程，瓶颈就变成了”同时在线用户数”，而这个问题加内存就能缓解。</p>
+<hr>
+<h2 id="七、多进程并发服务器的实现（12-6）"><a href="#七、多进程并发服务器的实现（12-6）" class="headerlink" title="七、多进程并发服务器的实现（12.6）"></a>七、多进程并发服务器的实现（12.6）</h2><h3 id="7-1-整体结构：一个测试程序"><a href="#7-1-整体结构：一个测试程序" class="headerlink" title="7.1 整体结构：一个测试程序"></a>7.1 整体结构：一个测试程序</h3><p>课堂上的测试程序一开始就 <code>fork</code>：</p>
+<ul>
+<li><strong>子进程</strong>：运行服务器；</li>
+<li><strong>父进程</strong>：循环 5 次，每次 <code>fork</code> 一个子进程运行客户端（用第 78 课的 TCP 回声客户端，端口改为 9527）。</li>
+</ul>
+<p>子进程启动完客户端后必须 <code>break</code> 跳出循环（原因见 3.5 节）。</p>
+<p>为了让 5 个客户端自动运行，客户端做了两处修改：</p>
+<ol>
+<li>不再用 <code>fgets</code> 等待用户输入，直接发送固定字符串 <code>&quot;Hello World&quot;</code>，只收发一次；</li>
+<li>连接之前先打印一句提示并 <code>sleep(1)</code>，等服务器先启动。</li>
+</ol>
+<p>结构示意（按课堂思路还原）：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">pid_t</span> pid = fork();</span><br><span class="line"></span><br><span class="line"><span class="keyword">if</span> (pid == <span class="number">0</span>) &#123;</span><br><span class="line">    start_server();          <span class="comment">/* 子进程：运行服务器 */</span></span><br><span class="line">&#125; <span class="keyword">else</span> &#123;</span><br><span class="line">    <span class="type">int</span> i;</span><br><span class="line">    <span class="keyword">for</span> (i = <span class="number">0</span>; i &lt; <span class="number">5</span>; i++) &#123;</span><br><span class="line">        <span class="type">pid_t</span> cpid = fork();</span><br><span class="line">        <span class="keyword">if</span> (cpid &gt; <span class="number">0</span>)</span><br><span class="line">            <span class="keyword">continue</span>;        <span class="comment">/* 父进程继续 fork */</span></span><br><span class="line">        start_client();      <span class="comment">/* 子进程：运行客户端 */</span></span><br><span class="line">        <span class="keyword">break</span>;               <span class="comment">/* 必须跳出，否则指数增长 */</span></span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h3 id="7-2-服务器需要的头文件"><a href="#7-2-服务器需要的头文件" class="headerlink" title="7.2 服务器需要的头文件"></a>7.2 服务器需要的头文件</h3><table>
+<thead>
+<tr>
+<th>头文件</th>
+<th>用途</th>
+<th>是否必需</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>&lt;sys/socket.h&gt;</code></td>
+<td>套接字函数：<code>socket</code>、<code>bind</code>、<code>listen</code>、<code>accept</code></td>
+<td>必需</td>
+</tr>
+<tr>
+<td><code>&lt;arpa/inet.h&gt;</code></td>
+<td>地址转换：<code>htonl</code>、<code>htons</code>、<code>inet_addr</code></td>
+<td>必需</td>
+</tr>
+<tr>
+<td><code>&lt;sys/wait.h&gt;</code></td>
+<td><code>wait</code>、<code>waitpid</code>，用于回收子进程</td>
+<td>必需</td>
+</tr>
+<tr>
+<td><code>&lt;signal.h&gt;</code></td>
+<td><code>signal</code>、<code>sigaction</code></td>
+<td>必需</td>
+</tr>
+<tr>
+<td><code>&lt;unistd.h&gt;</code></td>
+<td><code>read</code>、<code>write</code>、<code>close</code>、<code>sleep</code>、<code>fork</code></td>
+<td>必需</td>
+</tr>
+<tr>
+<td><code>&lt;stdio.h&gt;</code> <code>&lt;stdlib.h&gt;</code> <code>&lt;string.h&gt;</code></td>
+<td><code>printf</code>、<code>exit</code>、<code>memset</code> 等</td>
+<td>按需</td>
+</tr>
+</tbody></table>
+<h3 id="7-3-第一步：登记子进程回收"><a href="#7-3-第一步：登记子进程回收" class="headerlink" title="7.3 第一步：登记子进程回收"></a>7.3 第一步：登记子进程回收</h3><p>服务器是长期运行的，每接入一个客户端就 <code>fork</code> 一个子进程，所以必须回收子进程。做法是注册 <code>SIGCHLD</code> 的处理函数，在函数里调用 <code>waitpid</code>。</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">/* 子进程结束时被调用：把已经结束的子进程彻底回收 */</span></span><br><span class="line"><span class="type">void</span> <span class="title function_">read_childproc</span><span class="params">(<span class="type">int</span> sig)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="type">int</span>   status;</span><br><span class="line">    <span class="type">pid_t</span> pid;</span><br><span class="line"></span><br><span class="line">    pid = waitpid(<span class="number">-1</span>, &amp;status, WNOHANG);</span><br><span class="line">    <span class="keyword">if</span> (pid &gt; <span class="number">0</span>) &#123;</span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;removed proc id: %d\n&quot;</span>, pid);</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>这里为什么可以用 <code>WNOHANG</code>（不等待）？老师的比喻：以前直接调用 <code>waitpid</code> 时不知道子进程结束没有，像电话铃没响就拿起听筒，只能干等；现在收到了 <code>SIGCHLD</code>，说明”电话铃已经响了”，接起来一定有人，没必要再等。</p>
+<blockquote>
+<p>课堂代码只调用了一次 <code>waitpid</code>。如果同时有多个子进程结束，操作系统可能只发一次 <code>SIGCHLD</code>，一次 <code>waitpid</code> 不一定回收得完。更稳妥的写法是循环回收：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">while</span> ((pid = waitpid(<span class="number">-1</span>, &amp;status, WNOHANG)) &gt; <span class="number">0</span>) &#123;</span><br><span class="line">    <span class="built_in">printf</span>(<span class="string">&quot;removed proc id: %d\n&quot;</span>, pid);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure></blockquote>
+<h3 id="7-4-第二步：先写出单进程的流程"><a href="#7-4-第二步：先写出单进程的流程" class="headerlink" title="7.4 第二步：先写出单进程的流程"></a>7.4 第二步：先写出单进程的流程</h3><p>老师强调：实际开发时不要急，<strong>先把单进程服务器的流程走通，再往上加功能</strong>。</p>
+<p>单进程流程就是之前学过的”老三样”加读写：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">socket → bind → listen → accept → read/write → close</span><br></pre></td></tr></table></figure>
+
+<h3 id="7-5-第三步：加上-while-和-fork"><a href="#7-5-第三步：加上-while-和-fork" class="headerlink" title="7.5 第三步：加上 while 和 fork"></a>7.5 第三步：加上 while 和 fork</h3><p>外面套 <code>while</code> 循环反复 <code>accept</code>；<code>accept</code> 之后 <code>fork</code>。<code>fork</code> 会把父进程的两个套接字都复制一份，所以每个进程都要关掉自己用不到的那个：</p>
+<table>
+<thead>
+<tr>
+<th>进程</th>
+<th>关闭</th>
+<th>保留并使用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>子进程（服务客户端）</td>
+<td>服务器套接字 <code>serv_sock</code></td>
+<td>客户端套接字 <code>clnt_sock</code></td>
+</tr>
+<tr>
+<td>父进程（继续接电话）</td>
+<td>客户端套接字 <code>clnt_sock</code></td>
+<td>服务器套接字 <code>serv_sock</code></td>
+</tr>
+</tbody></table>
+<h3 id="7-6-完整代码"><a href="#7-6-完整代码" class="headerlink" title="7.6 完整代码"></a>7.6 完整代码</h3><figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br><span class="line">59</span><br><span class="line">60</span><br><span class="line">61</span><br><span class="line">62</span><br><span class="line">63</span><br><span class="line">64</span><br><span class="line">65</span><br><span class="line">66</span><br><span class="line">67</span><br><span class="line">68</span><br><span class="line">69</span><br><span class="line">70</span><br><span class="line">71</span><br><span class="line">72</span><br><span class="line">73</span><br><span class="line">74</span><br><span class="line">75</span><br><span class="line">76</span><br><span class="line">77</span><br><span class="line">78</span><br><span class="line">79</span><br><span class="line">80</span><br><span class="line">81</span><br><span class="line">82</span><br><span class="line">83</span><br><span class="line">84</span><br><span class="line">85</span><br><span class="line">86</span><br><span class="line">87</span><br><span class="line">88</span><br><span class="line">89</span><br><span class="line">90</span><br><span class="line">91</span><br><span class="line">92</span><br><span class="line">93</span><br><span class="line">94</span><br><span class="line">95</span><br><span class="line">96</span><br><span class="line">97</span><br><span class="line">98</span><br><span class="line">99</span><br><span class="line">100</span><br><span class="line">101</span><br><span class="line">102</span><br><span class="line">103</span><br><span class="line">104</span><br><span class="line">105</span><br><span class="line">106</span><br><span class="line">107</span><br><span class="line">108</span><br><span class="line">109</span><br><span class="line">110</span><br><span class="line">111</span><br><span class="line">112</span><br><span class="line">113</span><br><span class="line">114</span><br><span class="line">115</span><br><span class="line">116</span><br><span class="line">117</span><br><span class="line">118</span><br><span class="line">119</span><br><span class="line">120</span><br><span class="line">121</span><br><span class="line">122</span><br><span class="line">123</span><br><span class="line">124</span><br><span class="line">125</span><br><span class="line">126</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">/* echo_mpserv.c —— 多进程并发回声服务器（按第 85 课思路还原）</span></span><br><span class="line"><span class="comment"> * 编译：gcc echo_mpserv.c -o echo_mpserv</span></span><br><span class="line"><span class="comment"> * 运行：./echo_mpserv 9527</span></span><br><span class="line"><span class="comment"> */</span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdio.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;stdlib.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;string.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;unistd.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;signal.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;sys/wait.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;sys/socket.h&gt;</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">include</span> <span class="string">&lt;arpa/inet.h&gt;</span></span></span><br><span class="line"></span><br><span class="line"><span class="meta">#<span class="keyword">define</span> BUF_SIZE    2048       <span class="comment">/* 每个消息最多 2K，课堂用值 */</span></span></span><br><span class="line"><span class="meta">#<span class="keyword">define</span> MAX_CLIENT  5          <span class="comment">/* 演示用：服务 5 个客户端后自动结束 */</span></span></span><br><span class="line"></span><br><span class="line"><span class="comment">/* 出错处理：打印文件名、行号、函数名后结束进程 */</span></span><br><span class="line"><span class="type">void</span> <span class="title function_">error_handler</span><span class="params">(<span class="type">const</span> <span class="type">char</span> *msg)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="built_in">fprintf</span>(<span class="built_in">stderr</span>, <span class="string">&quot;[%s:%d] %s: %s\n&quot;</span>, __FILE__, __LINE__, __func__, msg);</span><br><span class="line">    <span class="built_in">exit</span>(<span class="number">1</span>);                  <span class="comment">/* 整个进程直接结束，不会返回 */</span></span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="meta">#<span class="keyword">define</span> handle_error(msg)  error_handler(msg)</span></span><br><span class="line"></span><br><span class="line"><span class="comment">/* 收到 SIGCHLD 时调用：回收已经结束的子进程 */</span></span><br><span class="line"><span class="type">void</span> <span class="title function_">read_childproc</span><span class="params">(<span class="type">int</span> sig)</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="type">int</span>   status;</span><br><span class="line">    <span class="type">pid_t</span> pid;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">while</span> ((pid = waitpid(<span class="number">-1</span>, &amp;status, WNOHANG)) &gt; <span class="number">0</span>) &#123;</span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;removed proc id: %d\n&quot;</span>, pid);</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="type">int</span> <span class="title function_">main</span><span class="params">(<span class="type">int</span> argc, <span class="type">char</span> *argv[])</span></span><br><span class="line">&#123;</span><br><span class="line">    <span class="type">int</span>                serv_sock;      <span class="comment">/* 服务器套接字：只负责接电话 */</span></span><br><span class="line">    <span class="type">int</span>                clnt_sock;      <span class="comment">/* 客户端套接字：和这个客户端说话 */</span></span><br><span class="line">    <span class="class"><span class="keyword">struct</span> <span class="title">sockaddr_in</span> <span class="title">serv_addr</span>;</span>      <span class="comment">/* 服务器地址 */</span></span><br><span class="line">    <span class="class"><span class="keyword">struct</span> <span class="title">sockaddr_in</span> <span class="title">clnt_addr</span>;</span>      <span class="comment">/* 客户端地址 */</span></span><br><span class="line">    <span class="type">socklen_t</span>          clnt_addr_size;</span><br><span class="line">    <span class="type">char</span>               buf[BUF_SIZE];</span><br><span class="line">    <span class="type">ssize_t</span>            len;</span><br><span class="line">    <span class="type">pid_t</span>              pid;</span><br><span class="line">    <span class="type">int</span>                client_count = <span class="number">0</span>;</span><br><span class="line">    <span class="class"><span class="keyword">struct</span> <span class="title">sigaction</span>   <span class="title">act</span>;</span></span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> (argc != <span class="number">2</span>) &#123;</span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;Usage: %s &lt;port&gt;\n&quot;</span>, argv[<span class="number">0</span>]);</span><br><span class="line">        <span class="built_in">exit</span>(<span class="number">1</span>);</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* ---------- 1. 登记 SIGCHLD：子进程结束时调用 read_childproc ---------- */</span></span><br><span class="line">    act.sa_handler = read_childproc;</span><br><span class="line">    sigemptyset(&amp;act.sa_mask);</span><br><span class="line">    act.sa_flags = <span class="number">0</span>;</span><br><span class="line">    <span class="keyword">if</span> (sigaction(SIGCHLD, &amp;act, <span class="literal">NULL</span>) == <span class="number">-1</span>)</span><br><span class="line">        handle_error(<span class="string">&quot;sigaction() failed&quot;</span>);</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* ---------- 2. 创建套接字：IPv4 + TCP ---------- */</span></span><br><span class="line">    serv_sock = socket(PF_INET, SOCK_STREAM, <span class="number">0</span>);</span><br><span class="line">    <span class="keyword">if</span> (serv_sock == <span class="number">-1</span>)</span><br><span class="line">        handle_error(<span class="string">&quot;socket() failed&quot;</span>);</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* ---------- 3. 准备地址并绑定 ---------- */</span></span><br><span class="line">    <span class="built_in">memset</span>(&amp;serv_addr, <span class="number">0</span>, <span class="keyword">sizeof</span>(serv_addr));          <span class="comment">/* 先清零 */</span></span><br><span class="line">    serv_addr.sin_family      = AF_INET;</span><br><span class="line">    serv_addr.sin_addr.s_addr = htonl(INADDR_ANY);     <span class="comment">/* 本机所有 IP */</span></span><br><span class="line">    serv_addr.sin_port        = htons(atoi(argv[<span class="number">1</span>]));  <span class="comment">/* 课堂用 9527 */</span></span><br><span class="line"></span><br><span class="line">    <span class="keyword">if</span> (bind(serv_sock, (<span class="keyword">struct</span> sockaddr *)&amp;serv_addr, <span class="keyword">sizeof</span>(serv_addr)) == <span class="number">-1</span>) &#123;</span><br><span class="line">        close(serv_sock);</span><br><span class="line">        handle_error(<span class="string">&quot;bind() failed&quot;</span>);</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* ---------- 4. 监听：为了多个客户端，排队上限设大一点 ---------- */</span></span><br><span class="line">    <span class="keyword">if</span> (listen(serv_sock, <span class="number">5</span>) == <span class="number">-1</span>) &#123;</span><br><span class="line">        close(serv_sock);</span><br><span class="line">        handle_error(<span class="string">&quot;listen() failed&quot;</span>);</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/* ---------- 5. 循环接入客户端 ---------- */</span></span><br><span class="line">    <span class="keyword">while</span> (<span class="number">1</span>) &#123;</span><br><span class="line">        clnt_addr_size = <span class="keyword">sizeof</span>(clnt_addr);</span><br><span class="line">        clnt_sock = accept(serv_sock, (<span class="keyword">struct</span> sockaddr *)&amp;clnt_addr, &amp;clnt_addr_size);</span><br><span class="line"></span><br><span class="line">        <span class="keyword">if</span> (clnt_sock == <span class="number">-1</span>)</span><br><span class="line">            <span class="keyword">continue</span>;           <span class="comment">/* 可能是被 SIGCHLD 打断，重新 accept */</span></span><br><span class="line"></span><br><span class="line">        <span class="built_in">printf</span>(<span class="string">&quot;client is connected\n&quot;</span>);</span><br><span class="line">        client_count++;</span><br><span class="line"></span><br><span class="line">        <span class="comment">/* ---------- 6. 为这个客户端 fork 一个子进程 ---------- */</span></span><br><span class="line">        pid = fork();</span><br><span class="line"></span><br><span class="line">        <span class="keyword">if</span> (pid == <span class="number">-1</span>) &#123;</span><br><span class="line">            <span class="comment">/* 创建失败：通常是进程资源耗尽 */</span></span><br><span class="line">            close(clnt_sock);</span><br><span class="line">            handle_error(<span class="string">&quot;fork() failed&quot;</span>);</span><br><span class="line">        &#125;</span><br><span class="line"></span><br><span class="line">        <span class="keyword">if</span> (pid == <span class="number">0</span>) &#123;</span><br><span class="line">            <span class="comment">/* ===== 子进程：负责和这个客户端收发数据 ===== */</span></span><br><span class="line">            close(serv_sock);                  <span class="comment">/* 用不到服务器套接字，关掉 */</span></span><br><span class="line"></span><br><span class="line">            <span class="keyword">while</span> ((len = read(clnt_sock, buf, BUF_SIZE)) &gt; <span class="number">0</span>) &#123;</span><br><span class="line">                write(clnt_sock, buf, len);    <span class="comment">/* 收到什么就原样发回去 */</span></span><br><span class="line">            &#125;</span><br><span class="line"></span><br><span class="line">            close(clnt_sock);                  <span class="comment">/* 客户端断开，关闭并退出 */</span></span><br><span class="line">            <span class="built_in">printf</span>(<span class="string">&quot;client is closed\n&quot;</span>);</span><br><span class="line">            <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">        &#125;</span><br><span class="line"></span><br><span class="line">        <span class="comment">/* ===== 父进程：继续回去 accept ===== */</span></span><br><span class="line">        close(clnt_sock);                      <span class="comment">/* 用不到客户端套接字，关掉 */</span></span><br><span class="line"></span><br><span class="line">        <span class="keyword">if</span> (client_count &gt;= MAX_CLIENT)        <span class="comment">/* 演示用：满 5 个就结束 */</span></span><br><span class="line">            <span class="keyword">break</span>;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    close(serv_sock);                          <span class="comment">/* 自己创建的套接字自己关 */</span></span><br><span class="line">    <span class="keyword">return</span> <span class="number">0</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h3 id="7-7-逐段说明"><a href="#7-7-逐段说明" class="headerlink" title="7.7 逐段说明"></a>7.7 逐段说明</h3><table>
+<thead>
+<tr>
+<th>代码段</th>
+<th>做的事</th>
+<th>要点</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>sigaction(...)</code></td>
+<td>登记 <code>SIGCHLD</code></td>
+<td>必须在第一次 <code>fork</code> 之前完成</td>
+</tr>
+<tr>
+<td><code>error_handler</code></td>
+<td>打印出错位置并 <code>exit(1)</code></td>
+<td><code>__FILE__</code>、<code>__LINE__</code>、<code>__func__</code> 是编译器自带宏，分别表示文件名、行号、函数名</td>
+</tr>
+<tr>
+<td><code>htonl(INADDR_ANY)</code></td>
+<td>监听本机所有网卡</td>
+<td><code>htonl</code> &#x2F; <code>htons</code> 把主机字节序转成网络字节序</td>
+</tr>
+<tr>
+<td><code>accept</code> 返回 -1 时 <code>continue</code></td>
+<td>处理被信号打断的情况</td>
+<td><code>SIGCHLD</code> 可能让 <code>accept</code> 提前返回 -1</td>
+</tr>
+<tr>
+<td><code>fork</code> 返回 -1</td>
+<td>进程数或内存耗尽</td>
+<td>关闭客户端套接字，报错退出</td>
+</tr>
+<tr>
+<td>子进程 <code>close(serv_sock)</code></td>
+<td>关掉复制来的服务器套接字</td>
+<td>子进程永远不用它</td>
+</tr>
+<tr>
+<td>父进程 <code>close(clnt_sock)</code></td>
+<td>关掉复制来的客户端套接字</td>
+<td>父进程永远不用它，由子进程负责</td>
+</tr>
+<tr>
+<td><code>client_count &gt;= MAX_CLIENT</code></td>
+<td>演示用，服务 5 个后结束</td>
+<td>真实服务器不会这样限制</td>
+</tr>
+</tbody></table>
+<h3 id="7-8-课堂演示中出现的问题"><a href="#7-8-课堂演示中出现的问题" class="headerlink" title="7.8 课堂演示中出现的问题"></a>7.8 课堂演示中出现的问题</h3><table>
+<thead>
+<tr>
+<th>现象</th>
+<th>原因</th>
+<th>解决</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>客户端等用户输入，5 个一起跑时无法操作</td>
+<td>客户端用 <code>fgets</code> 读键盘</td>
+<td>改成自动发送 <code>&quot;Hello World&quot;</code>，只收发一次</td>
+</tr>
+<tr>
+<td>客户端先于服务器启动，连接失败</td>
+<td>两个进程启动顺序不确定</td>
+<td>客户端连接前先 <code>sleep(1)</code></td>
+</tr>
+<tr>
+<td>第二次运行报 <code>bind failed</code></td>
+<td>上一次的服务器进程还在后台运行，端口被占着</td>
+<td><code>ps -al</code> 找到进程号，<code>kill -9 进程号</code> 结束它</td>
+</tr>
+<tr>
+<td>服务器一直不退出</td>
+<td>计数条件写成了 <code>&gt; 5</code>，只接入 5 个时永远不成立</td>
+<td>改成 <code>&gt;= 5</code></td>
+</tr>
+<tr>
+<td>日志乱，分不清谁先谁后</td>
+<td>只打印了 “client is closed”</td>
+<td>每次接入时加一句 “client is connected”</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p>关于 <code>bind failed</code>：除了端口被占用，服务器重启时也可能因为上一个连接处于 <code>TIME_WAIT</code> 状态而绑定失败。常见做法是在 <code>bind</code> 之前设置 <code>SO_REUSEADDR</code>：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">int</span> option = <span class="number">1</span>;</span><br><span class="line">setsockopt(serv_sock, SOL_SOCKET, SO_REUSEADDR, &amp;option, <span class="keyword">sizeof</span>(option));</span><br></pre></td></tr></table></figure></blockquote>
+<h3 id="7-9-运行结果说明什么"><a href="#7-9-运行结果说明什么" class="headerlink" title="7.9 运行结果说明什么"></a>7.9 运行结果说明什么</h3><p>加上 <code>sleep(2)</code> 模拟处理延时后，日志显示：</p>
+<ol>
+<li>5 个客户端几乎同时打印 “client is connected”；</li>
+<li>停顿约 2 秒；</li>
+<li>5 个客户端几乎同时收到服务器的回复。</li>
+</ol>
+<p>如果是旧的单进程服务器，5 个客户端的回复时间应该是 2、4、6、8、10 秒，一个比一个晚。现在同时到达，说明<strong>服务器是在同时服务所有客户端</strong>，<code>accept</code> 被占用导致其他客户端等待的问题已经解决。</p>
+<hr>
+<h2 id="八、函数速查表"><a href="#八、函数速查表" class="headerlink" title="八、函数速查表"></a>八、函数速查表</h2><h3 id="8-1-进程相关"><a href="#8-1-进程相关" class="headerlink" title="8.1 进程相关"></a>8.1 进程相关</h3><table>
+<thead>
+<tr>
+<th>函数</th>
+<th>原型</th>
+<th>参数</th>
+<th>返回值</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>fork</code></td>
+<td><code>pid_t fork(void);</code></td>
+<td>无</td>
+<td>父进程中返回子进程 PID；子进程中返回 0；失败返回 -1</td>
+<td>把当前进程复制一份</td>
+</tr>
+<tr>
+<td><code>exit</code></td>
+<td><code>void exit(int status);</code></td>
+<td><code>status</code>：退出状态，只保留低 8 位</td>
+<td>无</td>
+<td>结束当前进程，刷新并关闭所有打开的文件</td>
+</tr>
+<tr>
+<td><code>getpid</code></td>
+<td><code>pid_t getpid(void);</code></td>
+<td>无</td>
+<td>当前进程的 PID</td>
+<td></td>
+</tr>
+<tr>
+<td><code>getppid</code></td>
+<td><code>pid_t getppid(void);</code></td>
+<td>无</td>
+<td>父进程的 PID</td>
+<td></td>
+</tr>
+<tr>
+<td><code>wait</code></td>
+<td><code>pid_t wait(int *status);</code></td>
+<td><code>status</code>：保存结束状态；不关心传 <code>NULL</code></td>
+<td>结束的子进程 PID；没有子进程返回 -1</td>
+<td>阻塞直到<strong>任意一个</strong>子进程结束，并回收它</td>
+</tr>
+<tr>
+<td><code>waitpid</code></td>
+<td><code>pid_t waitpid(pid_t pid, int *status, int options);</code></td>
+<td>见 8.2</td>
+<td>见 8.2</td>
+<td>更灵活的回收函数</td>
+</tr>
+</tbody></table>
+<h3 id="8-2-waitpid-的参数"><a href="#8-2-waitpid-的参数" class="headerlink" title="8.2 waitpid 的参数"></a>8.2 waitpid 的参数</h3><p>第一个参数 <code>pid</code>：</p>
+<table>
+<thead>
+<tr>
+<th>取值</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>&gt; 0</code></td>
+<td>只等待 PID 等于这个值的子进程</td>
+</tr>
+<tr>
+<td><code>= 0</code></td>
+<td>等待和自己<strong>同一个进程组</strong>的任意子进程</td>
+</tr>
+<tr>
+<td><code>= -1</code></td>
+<td>等待<strong>任意</strong>子进程（服务器回收常用）</td>
+</tr>
+<tr>
+<td><code>&lt; -1</code></td>
+<td>等待<strong>进程组号等于其绝对值</strong>的任意子进程，例如 -100 表示 100 号进程组</td>
+</tr>
+</tbody></table>
+<p>第三个参数 <code>options</code>，可以用 <code>|</code> 组合：</p>
+<table>
+<thead>
+<tr>
+<th>选项</th>
+<th>含义</th>
+<th>返回值特点</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>0</code></td>
+<td>默认：没有子进程结束就一直等（阻塞）</td>
+<td>返回结束的子进程 PID</td>
+</tr>
+<tr>
+<td><code>WNOHANG</code></td>
+<td>不等待：有结束的就回收，没有就立刻返回</td>
+<td>没有可回收的子进程时返回 <strong>0</strong></td>
+</tr>
+<tr>
+<td><code>WUNTRACED</code></td>
+<td>子进程被暂停（如 Ctrl+Z）时也返回</td>
+<td>返回被暂停的子进程 PID</td>
+</tr>
+<tr>
+<td><code>WCONTINUED</code></td>
+<td>子进程从暂停恢复运行时也返回</td>
+<td>返回恢复的子进程 PID</td>
+</tr>
+</tbody></table>
+<p>返回值：</p>
+<table>
+<thead>
+<tr>
+<th>返回值</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>&gt; 0</code></td>
+<td>被回收（或状态变化）的子进程 PID</td>
+</tr>
+<tr>
+<td><code>= 0</code></td>
+<td>使用了 <code>WNOHANG</code>，但目前没有子进程结束</td>
+</tr>
+<tr>
+<td><code>= -1</code></td>
+<td>出错；常见原因是已经没有任何子进程</td>
+</tr>
+</tbody></table>
+<p>第二个参数 <code>status</code> 需要用宏来解读：</p>
+<table>
+<thead>
+<tr>
+<th>宏</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>WIFEXITED(status)</code></td>
+<td>子进程是否正常退出（<code>return</code> 或 <code>exit</code>）</td>
+</tr>
+<tr>
+<td><code>WEXITSTATUS(status)</code></td>
+<td>正常退出时的退出码</td>
+</tr>
+<tr>
+<td><code>WIFSIGNALED(status)</code></td>
+<td>子进程是否被信号杀死</td>
+</tr>
+<tr>
+<td><code>WTERMSIG(status)</code></td>
+<td>杀死它的信号编号</td>
+</tr>
+</tbody></table>
+<h3 id="8-3-信号相关"><a href="#8-3-信号相关" class="headerlink" title="8.3 信号相关"></a>8.3 信号相关</h3><table>
+<thead>
+<tr>
+<th>函数</th>
+<th>原型</th>
+<th>参数</th>
+<th>返回值</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>signal</code></td>
+<td><code>void (*signal(int signo, void (*func)(int)))(int);</code></td>
+<td><code>signo</code>：信号编号；<code>func</code>：处理函数</td>
+<td>原来的处理函数；出错返回 <code>SIG_ERR</code></td>
+<td>简单的信号注册</td>
+</tr>
+<tr>
+<td><code>sigaction</code></td>
+<td><code>int sigaction(int signo, const struct sigaction *act, struct sigaction *oldact);</code></td>
+<td><code>act</code>：新设置；<code>oldact</code>：保存旧设置</td>
+<td>成功 0，失败 -1</td>
+<td>更可靠的注册方式，推荐</td>
+</tr>
+<tr>
+<td><code>alarm</code></td>
+<td><code>unsigned int alarm(unsigned int seconds);</code></td>
+<td>秒数，0 表示取消</td>
+<td>上次定时器剩余秒数</td>
+<td>定时后发送 <code>SIGALRM</code></td>
+</tr>
+<tr>
+<td><code>sleep</code></td>
+<td><code>unsigned int sleep(unsigned int seconds);</code></td>
+<td>秒数</td>
+<td>被信号打断时返回剩余秒数</td>
+<td>会被信号打断</td>
+</tr>
+<tr>
+<td><code>kill</code></td>
+<td><code>int kill(pid_t pid, int sig);</code></td>
+<td>目标进程 PID、信号</td>
+<td>成功 0，失败 -1</td>
+<td>给进程发信号；命令行对应 <code>kill -9 PID</code></td>
+</tr>
+<tr>
+<td><code>raise</code></td>
+<td><code>int raise(int sig);</code></td>
+<td>信号</td>
+<td>成功 0，失败 -1</td>
+<td>给自己发信号</td>
+</tr>
+</tbody></table>
+<h3 id="8-4-套接字相关（本章用到）"><a href="#8-4-套接字相关（本章用到）" class="headerlink" title="8.4 套接字相关（本章用到）"></a>8.4 套接字相关（本章用到）</h3><table>
+<thead>
+<tr>
+<th>函数</th>
+<th>原型</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>socket</code></td>
+<td><code>int socket(int domain, int type, int protocol);</code></td>
+<td>创建套接字；TCP 用 <code>PF_INET, SOCK_STREAM, 0</code></td>
+</tr>
+<tr>
+<td><code>bind</code></td>
+<td><code>int bind(int sockfd, const struct sockaddr *addr, socklen_t addrlen);</code></td>
+<td>把套接字和 IP、端口绑定</td>
+</tr>
+<tr>
+<td><code>listen</code></td>
+<td><code>int listen(int sockfd, int backlog);</code></td>
+<td>开始监听；<code>backlog</code> 是排队上限</td>
+</tr>
+<tr>
+<td><code>accept</code></td>
+<td><code>int accept(int sockfd, struct sockaddr *addr, socklen_t *addrlen);</code></td>
+<td>取出一个排队中的连接，返回新套接字；没连接时阻塞</td>
+</tr>
+<tr>
+<td><code>read</code></td>
+<td><code>ssize_t read(int fd, void *buf, size_t count);</code></td>
+<td>读数据；返回读到的字节数，对方关闭返回 0，出错返回 -1</td>
+</tr>
+<tr>
+<td><code>write</code></td>
+<td><code>ssize_t write(int fd, const void *buf, size_t count);</code></td>
+<td>发送数据；返回实际发送的字节数</td>
+</tr>
+<tr>
+<td><code>close</code></td>
+<td><code>int close(int fd);</code></td>
+<td>关闭套接字或文件描述符</td>
+</tr>
+<tr>
+<td><code>memset</code></td>
+<td><code>void *memset(void *s, int c, size_t n);</code></td>
+<td>把结构体清零，防止残留垃圾值</td>
+</tr>
+<tr>
+<td><code>htonl</code> &#x2F; <code>htons</code></td>
+<td></td>
+<td>主机字节序转网络字节序（长整型 &#x2F; 短整型）</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="九、易错点清单"><a href="#九、易错点清单" class="headerlink" title="九、易错点清单"></a>九、易错点清单</h2><table>
+<thead>
+<tr>
+<th>易错点</th>
+<th>后果</th>
+<th>正确做法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>创建了子进程不回收</td>
+<td>僵尸进程累积，进程号耗尽，<code>fork</code> 失败</td>
+<td>注册 <code>SIGCHLD</code>，在处理函数里 <code>waitpid(-1, &amp;status, WNOHANG)</code></td>
+</tr>
+<tr>
+<td>在 <code>for</code> 循环里 <code>fork</code>，子进程不跳出循环</td>
+<td>进程数指数增长</td>
+<td>子进程 <code>break</code> 或 <code>exit</code></td>
+</tr>
+<tr>
+<td><code>fork</code> 后父子进程都不关多余的套接字</td>
+<td>套接字被多占用，客户端断开后资源不释放</td>
+<td>子进程关 <code>serv_sock</code>，父进程关 <code>clnt_sock</code></td>
+</tr>
+<tr>
+<td><code>fork</code> 的返回值不检查 -1</td>
+<td>资源耗尽时程序行为混乱</td>
+<td><code>pid == -1</code> 时报错并处理</td>
+</tr>
+<tr>
+<td>处理函数命名为 <code>handler</code></td>
+<td>和头文件里的宏冲突，编译报错</td>
+<td>换个名字，如 <code>read_childproc</code></td>
+</tr>
+<tr>
+<td>信号处理函数的签名写错</td>
+<td>注册时类型不匹配</td>
+<td>必须是 <code>void 函数名(int sig)</code></td>
+</tr>
+<tr>
+<td>在信号处理函数里直接阻塞调用 <code>waitpid(..., 0)</code></td>
+<td>如果是其他原因触发的信号，会一直卡住</td>
+<td>配合 <code>WNOHANG</code> 使用</td>
+</tr>
+<tr>
+<td>以为 <code>sleep(3)</code> 一定睡满 3 秒</td>
+<td>信号打断后提前返回，程序时序和预期不符</td>
+<td>需要精确计时时检查 <code>sleep</code> 返回值或换用其他方法</td>
+</tr>
+<tr>
+<td>以为 <code>accept</code> 一定等到连接</td>
+<td>被信号打断时返回 -1</td>
+<td>返回 -1 时 <code>continue</code> 重新调用</td>
+</tr>
+<tr>
+<td>服务器退出前不关 <code>serv_sock</code></td>
+<td>套接字资源泄漏</td>
+<td><code>close(serv_sock)</code></td>
+</tr>
+<tr>
+<td><code>bind failed</code> 就以为是代码错</td>
+<td>可能是上次的进程还在跑</td>
+<td><code>ps -al</code> 查进程，<code>kill -9</code> 结束；必要时设置 <code>SO_REUSEADDR</code></td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="十、课堂说法与实际情况的几点补充"><a href="#十、课堂说法与实际情况的几点补充" class="headerlink" title="十、课堂说法与实际情况的几点补充"></a>十、课堂说法与实际情况的几点补充</h2><ol>
+<li><p><strong>“线程可以不占用内存空间，所以不算进程。”</strong><br>线程本身也要有自己的栈和寄存器等资源，只是它和同一进程里的其他线程<strong>共享</strong>代码、数据、堆。它不算进程的原因是它没有独立的内存空间，而不是不占内存。</p>
+</li>
+<li><p><strong>“纳秒是十的负八次方””CPU 比网络通信快十万倍”。</strong><br>纳秒是 (10^{-9}) 秒，毫秒是 (10^{-3}) 秒，两者相差 (10^{6}) 倍。课上讲的数量级有口误，但结论不变：CPU 运算比网络通信快好几个数量级，所以并发是可行的。</p>
+</li>
+<li><p><strong>“线程没有很特定的 ID，只在进程内可见。”</strong><br>Linux 上每个线程其实有一个系统级编号，可以用 <code>gettid</code> 获取，不过需要先定义 <code>_GNU_SOURCE</code>，并且较老的 glibc 不直接提供这个函数。老师课上找不到 <code>gettid</code>，改用 <code>pthread_self()</code>，它返回的是线程库内部的标识，效果相同。</p>
+</li>
+<li><p><strong>“<code>sleep</code> 内部是在等 <code>alarm</code> 信号。”</strong><br>这是帮助理解的简化说法。实际情况是：任何已注册处理函数的信号到来时，都会打断正在阻塞的 <code>sleep</code>；处理函数返回后，<code>sleep</code> 提前返回而不是继续睡。</p>
+</li>
+<li><p><strong>“waitpid 第一个参数小于 -1 时，是相对于这个 PID 的进程组。”</strong><br>准确说法是：取它的<strong>绝对值</strong>作为进程组号，等待该组里的任意子进程。</p>
+</li>
+<li><p><strong>“处理函数里调用一次 <code>waitpid</code> 就够了。”</strong><br>多个子进程同时结束时，<code>SIGCHLD</code> 可能合并成一次。处理函数里用 <code>while</code> 循环调用 <code>waitpid(..., WNOHANG)</code> 直到返回 0 或 -1 更稳妥，本文代码已按此写法给出。</p>
+</li>
+<li><p><strong>“超过 256 GB 内存只能用 Linux。”</strong><br>部分 Windows Server 版本也支持超过 256 GB 的内存。但大规模服务器普遍使用 Linux，这个大方向是对的。</p>
+</li>
+<li><p><strong>一个本章没讲到、但写服务器必须知道的问题：<code>SIGPIPE</code>。</strong><br>向一个已经被对方关闭的套接字 <code>write</code>，内核会发送 <code>SIGPIPE</code>，默认动作是直接结束进程——整个服务器会因为一个客户端断开而崩溃。常见做法是忽略这个信号：</p>
+<figure class="highlight c"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">signal(SIGPIPE, SIG_IGN);</span><br></pre></td></tr></table></figure>
+<p>或者改用 <code>send(..., MSG_NOSIGNAL)</code> 发送。老师课堂代码没有处理这一点，自己练习时建议加上。</p>
+</li>
+<li><p><strong>代码说明。</strong><br>本文代码是按老师讲解的思路还原整理的，课堂原代码没有完整保留。还原时做了以下调整：处理函数中的 <code>waitpid</code> 改为循环；<code>accept</code> 失败时改为 <code>continue</code> 而不是直接退出；<code>exit(-1)</code> 的实际状态码在文中做了说明。其余部分与课堂讲解一致，建议编译运行一次验证。</p>
+</li>
+</ol>
+</div><div class="article_tags"><span> <i class="yufont icon-tag"></i> 标签: </span></div></article><div class="article-copyright"><p>标题: <a href="/2026/12/14/12.%E8%BF%9B%E7%A8%8B/">12.进程</a></p><p> 链接: <a href="/2026/12/14/12.%E8%BF%9B%E7%A8%8B/">http://example.com/2026/12/14/12.%E8%BF%9B%E7%A8%8B/</a></p><p> 版权声明: 若无特殊标注皆为 FY 原创版权, 转载请以链接形式注明作者及原始出处</p><p>最后编辑时间: 2026-12-14</p></div><div class="page_turning"><a class="page_up" href="/2026/12/13/9.%E8%BF%9B%E7%A8%8B%E6%8E%A7%E5%88%B6/"
+  style="background-image:url(/assets/images/random/19.jpg)">
+  <div class="inner"><span>上一篇:</span>
+    <p>9.进程控制</p>
+  </div>
+</a>
+<a class="page_down" href="javascript:;"
+style="background-image:url(/assets/images/random/29.jpg)">
+<div class="inner"><span>下一篇:</span>
+  <p>已经没有下一篇了</p>
+</div>
+</a>
+</div></div></div><div class="article_sidebar left"><div class="author_sidebar sidebar_container"><div class="author_info"><div class="avatar"><img class="yu13_img_rotate" src="/assets/imgs/avatar.png" alt=""/></div><div class="author_name"><h3><a href="/about">FY</a></h3><p>不断学习，不断提升！</p></div></div><div class="author_data"><ul><li> <div> <span>10</span><p>文章</p></div></li><li> <div> <span>0</span><p>分类</p></div></li><li> <div> <span>0</span><p>标签</p></div></li></ul></div></div><div class="catalogue sidebar_container"><h3 class="sidebar_title"><i class="yufont icon-feiji"></i>目录</h3><ol class="toc"><li class="toc-item toc-level-1"><a class="toc-link" href="#%E7%AC%AC-12-%E7%AB%A0%EF%BC%9A%E5%A4%9A%E8%BF%9B%E7%A8%8B%E5%B9%B6%E5%8F%91%E6%9C%8D%E5%8A%A1%E5%99%A8-%E2%80%94%E2%80%94-%E8%BF%9B%E7%A8%8B%E3%80%81%E5%83%B5%E5%B0%B8%E8%BF%9B%E7%A8%8B%E3%80%81%E4%BF%A1%E5%8F%B7%E5%A4%84%E7%90%86%E4%B8%8E%E4%BB%A3%E7%A0%81%E5%AE%9E%E7%8E%B0"><span class="toc-number">1.</span> <span class="toc-text">第 12 章：多进程并发服务器 —— 进程、僵尸进程、信号处理与代码实现</span></a><ol class="toc-child"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%9B%AE%E5%BD%95"><span class="toc-number">1.1.</span> <span class="toc-text">目录</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E4%B8%BA%E4%BB%80%E4%B9%88%E9%9C%80%E8%A6%81%E5%B9%B6%E5%8F%91%E6%9C%8D%E5%8A%A1%E5%99%A8%EF%BC%8812-1%EF%BC%89"><span class="toc-number">1.2.</span> <span class="toc-text">一、为什么需要并发服务器（12.1）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#1-1-%E9%A1%BA%E5%BA%8F%E6%9C%8D%E5%8A%A1%E7%9A%84%E6%8E%92%E9%98%9F%E9%97%AE%E9%A2%98"><span class="toc-number">1.2.1.</span> <span class="toc-text">1.1 顺序服务的排队问题</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#1-2-%E5%B9%B6%E5%8F%91%E6%9C%8D%E5%8A%A1%E5%99%A8%E7%9A%84%E7%9B%AE%E6%A0%87"><span class="toc-number">1.2.2.</span> <span class="toc-text">1.2 并发服务器的目标</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#1-3-%E5%B9%B6%E5%8F%91%E4%B8%BA%E4%BB%80%E4%B9%88%E5%8F%AF%E8%A1%8C%EF%BC%9A%E9%80%9A%E4%BF%A1%E6%85%A2%EF%BC%8CCPU-%E5%BF%AB"><span class="toc-number">1.2.3.</span> <span class="toc-text">1.3 并发为什么可行：通信慢，CPU 快</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#1-4-%E4%B8%89%E7%A7%8D%E5%B9%B6%E5%8F%91%E6%9C%8D%E5%8A%A1%E5%99%A8%E6%A8%A1%E5%9E%8B"><span class="toc-number">1.2.4.</span> <span class="toc-text">1.4 三种并发服务器模型</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81%E8%BF%9B%E7%A8%8B%E6%98%AF%E4%BB%80%E4%B9%88%EF%BC%8812-1%EF%BC%89"><span class="toc-number">1.3.</span> <span class="toc-text">二、进程是什么（12.1）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#2-1-%E5%AE%9A%E4%B9%89"><span class="toc-number">1.3.1.</span> <span class="toc-text">2.1 定义</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-2-%E8%BF%9B%E7%A8%8B%E7%9A%84%E4%B8%A4%E4%B8%AA%E7%89%B9%E5%BE%81"><span class="toc-number">1.3.2.</span> <span class="toc-text">2.2 进程的两个特征</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-3-%E6%93%8D%E4%BD%9C%E7%B3%BB%E7%BB%9F%E8%A7%86%E8%A7%92"><span class="toc-number">1.3.3.</span> <span class="toc-text">2.3 操作系统视角</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81CPU-%E6%A0%B8%E6%95%B0%E3%80%81%E8%BF%9B%E7%A8%8B%E5%8F%B7%E4%B8%8E-fork%EF%BC%8812-2%EF%BC%89"><span class="toc-number">1.4.</span> <span class="toc-text">三、CPU 核数、进程号与 fork（12.2）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#3-1-%E6%A0%B8%E6%95%B0%E5%92%8C%E8%BF%9B%E7%A8%8B%E6%95%B0%E7%9A%84%E5%85%B3%E7%B3%BB"><span class="toc-number">1.4.1.</span> <span class="toc-text">3.1 核数和进程数的关系</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-2-%E5%88%86%E6%97%B6%E6%98%AF%E6%80%8E%E4%B9%88%E5%81%9A%E5%88%B0%E7%9A%84"><span class="toc-number">1.4.2.</span> <span class="toc-text">3.2 分时是怎么做到的</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-3-%E8%BF%9B%E7%A8%8B%E5%8F%B7%EF%BC%88PID%EF%BC%89"><span class="toc-number">1.4.3.</span> <span class="toc-text">3.3 进程号（PID）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-4-fork%EF%BC%9A%E5%88%9B%E5%BB%BA%E8%BF%9B%E7%A8%8B"><span class="toc-number">1.4.4.</span> <span class="toc-text">3.4 fork：创建进程</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-5-%E5%9C%A8%E5%BE%AA%E7%8E%AF%E9%87%8C-fork-%E7%9A%84%E9%99%B7%E9%98%B1"><span class="toc-number">1.4.5.</span> <span class="toc-text">3.5 在循环里 fork 的陷阱</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81%E5%83%B5%E5%B0%B8%E8%BF%9B%E7%A8%8B%EF%BC%8812-3%EF%BC%89"><span class="toc-number">1.5.</span> <span class="toc-text">四、僵尸进程（12.3）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#4-1-%E4%BB%80%E4%B9%88%E6%98%AF%E5%83%B5%E5%B0%B8%E8%BF%9B%E7%A8%8B"><span class="toc-number">1.5.1.</span> <span class="toc-text">4.1 什么是僵尸进程</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-2-%E4%B8%BA%E4%BB%80%E4%B9%88%E5%BF%85%E9%A1%BB%E7%94%B1%E7%88%B6%E8%BF%9B%E7%A8%8B%E2%80%9D%E4%B8%BB%E5%8A%A8%E2%80%9D%E6%9D%A5%E5%8F%96"><span class="toc-number">1.5.2.</span> <span class="toc-text">4.2 为什么必须由父进程”主动”来取</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-3-%E5%83%B5%E5%B0%B8%E8%BF%9B%E7%A8%8B%E7%9A%84%E5%8D%B1%E5%AE%B3"><span class="toc-number">1.5.3.</span> <span class="toc-text">4.3 僵尸进程的危害</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-4-%E8%AF%BE%E5%A0%82%E5%AE%9E%E9%AA%8C%EF%BC%9A%E5%88%B6%E9%80%A0%E4%B8%80%E4%B8%AA%E5%83%B5%E5%B0%B8%E8%BF%9B%E7%A8%8B"><span class="toc-number">1.5.4.</span> <span class="toc-text">4.4 课堂实验：制造一个僵尸进程</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81%E4%BF%A1%E5%8F%B7%E4%B8%8E%E4%BF%A1%E5%8F%B7%E5%A4%84%E7%90%86%EF%BC%8812-4%EF%BC%89"><span class="toc-number">1.6.</span> <span class="toc-text">五、信号与信号处理（12.4）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#5-1-%E4%B8%BA%E4%BB%80%E4%B9%88%E9%9C%80%E8%A6%81%E4%BF%A1%E5%8F%B7"><span class="toc-number">1.6.1.</span> <span class="toc-text">5.1 为什么需要信号</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-2-%E4%BF%A1%E5%8F%B7%E7%9A%84%E5%AE%9A%E4%B9%89"><span class="toc-number">1.6.2.</span> <span class="toc-text">5.2 信号的定义</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-3-%E4%BF%A1%E5%8F%B7%E7%9A%84%E6%89%A7%E8%A1%8C%E8%BF%87%E7%A8%8B"><span class="toc-number">1.6.3.</span> <span class="toc-text">5.3 信号的执行过程</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-4-%E5%B8%B8%E7%94%A8%E4%BF%A1%E5%8F%B7"><span class="toc-number">1.6.4.</span> <span class="toc-text">5.4 常用信号</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-5-signal-%E5%87%BD%E6%95%B0%EF%BC%9A%E6%B3%A8%E5%86%8C%E4%BF%A1%E5%8F%B7"><span class="toc-number">1.6.5.</span> <span class="toc-text">5.5 signal 函数：注册信号</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-6-alarm-%E5%87%BD%E6%95%B0%EF%BC%9A%E5%AE%9A%E6%97%B6%E5%99%A8"><span class="toc-number">1.6.6.</span> <span class="toc-text">5.6 alarm 函数：定时器</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-7-%E8%AF%BE%E5%A0%82%E4%BB%A3%E7%A0%81%EF%BC%9A%E5%90%8C%E6%97%B6%E5%A4%84%E7%90%86-SIGALRM-%E5%92%8C-SIGINT"><span class="toc-number">1.6.7.</span> <span class="toc-text">5.7 课堂代码：同时处理 SIGALRM 和 SIGINT</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-8-sigaction%EF%BC%9A%E6%9B%B4%E5%8F%AF%E9%9D%A0%E7%9A%84%E6%B3%A8%E5%86%8C%E6%96%B9%E5%BC%8F"><span class="toc-number">1.6.8.</span> <span class="toc-text">5.8 sigaction：更可靠的注册方式</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81%E5%A4%9A%E8%BF%9B%E7%A8%8B%E5%B9%B6%E5%8F%91%E6%9C%8D%E5%8A%A1%E5%99%A8%E7%9A%84%E7%94%B1%E6%9D%A5%EF%BC%8812-5%EF%BC%89"><span class="toc-number">1.7.</span> <span class="toc-text">六、多进程并发服务器的由来（12.5）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#6-1-%E6%97%A7%E5%86%99%E6%B3%95%E7%9A%84%E7%93%B6%E9%A2%88%EF%BC%9A%E5%A4%84%E7%90%86%E6%97%B6%E9%97%B4-%C3%97-%E7%94%A8%E6%88%B7%E6%95%B0"><span class="toc-number">1.7.1.</span> <span class="toc-text">6.1 旧写法的瓶颈：处理时间 × 用户数</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#6-2-%E9%9D%A0%E5%8D%87%E7%BA%A7%E7%A1%AC%E4%BB%B6%E8%A7%A3%E5%86%B3%E4%B8%8D%E4%BA%86"><span class="toc-number">1.7.2.</span> <span class="toc-text">6.2 靠升级硬件解决不了</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#6-3-%E6%96%B0%E6%80%9D%E8%B7%AF%EF%BC%9A%E6%AF%8F%E4%B8%AA%E5%AE%A2%E6%88%B7%E7%AB%AF%E4%B8%80%E4%B8%AA%E8%BF%9B%E7%A8%8B"><span class="toc-number">1.7.3.</span> <span class="toc-text">6.3 新思路：每个客户端一个进程</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#6-4-%E7%93%B6%E9%A2%88%E4%BB%8E-CPU-%E5%8F%98%E6%88%90%E4%BA%86%E5%86%85%E5%AD%98"><span class="toc-number">1.7.4.</span> <span class="toc-text">6.4 瓶颈从 CPU 变成了内存</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#6-5-%E8%BF%99%E4%B8%80%E7%AB%A0%E7%9A%84%E6%80%9D%E8%B7%AF"><span class="toc-number">1.7.5.</span> <span class="toc-text">6.5 这一章的思路</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%83%E3%80%81%E5%A4%9A%E8%BF%9B%E7%A8%8B%E5%B9%B6%E5%8F%91%E6%9C%8D%E5%8A%A1%E5%99%A8%E7%9A%84%E5%AE%9E%E7%8E%B0%EF%BC%8812-6%EF%BC%89"><span class="toc-number">1.8.</span> <span class="toc-text">七、多进程并发服务器的实现（12.6）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#7-1-%E6%95%B4%E4%BD%93%E7%BB%93%E6%9E%84%EF%BC%9A%E4%B8%80%E4%B8%AA%E6%B5%8B%E8%AF%95%E7%A8%8B%E5%BA%8F"><span class="toc-number">1.8.1.</span> <span class="toc-text">7.1 整体结构：一个测试程序</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-2-%E6%9C%8D%E5%8A%A1%E5%99%A8%E9%9C%80%E8%A6%81%E7%9A%84%E5%A4%B4%E6%96%87%E4%BB%B6"><span class="toc-number">1.8.2.</span> <span class="toc-text">7.2 服务器需要的头文件</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-3-%E7%AC%AC%E4%B8%80%E6%AD%A5%EF%BC%9A%E7%99%BB%E8%AE%B0%E5%AD%90%E8%BF%9B%E7%A8%8B%E5%9B%9E%E6%94%B6"><span class="toc-number">1.8.3.</span> <span class="toc-text">7.3 第一步：登记子进程回收</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-4-%E7%AC%AC%E4%BA%8C%E6%AD%A5%EF%BC%9A%E5%85%88%E5%86%99%E5%87%BA%E5%8D%95%E8%BF%9B%E7%A8%8B%E7%9A%84%E6%B5%81%E7%A8%8B"><span class="toc-number">1.8.4.</span> <span class="toc-text">7.4 第二步：先写出单进程的流程</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-5-%E7%AC%AC%E4%B8%89%E6%AD%A5%EF%BC%9A%E5%8A%A0%E4%B8%8A-while-%E5%92%8C-fork"><span class="toc-number">1.8.5.</span> <span class="toc-text">7.5 第三步：加上 while 和 fork</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-6-%E5%AE%8C%E6%95%B4%E4%BB%A3%E7%A0%81"><span class="toc-number">1.8.6.</span> <span class="toc-text">7.6 完整代码</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-7-%E9%80%90%E6%AE%B5%E8%AF%B4%E6%98%8E"><span class="toc-number">1.8.7.</span> <span class="toc-text">7.7 逐段说明</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-8-%E8%AF%BE%E5%A0%82%E6%BC%94%E7%A4%BA%E4%B8%AD%E5%87%BA%E7%8E%B0%E7%9A%84%E9%97%AE%E9%A2%98"><span class="toc-number">1.8.8.</span> <span class="toc-text">7.8 课堂演示中出现的问题</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-9-%E8%BF%90%E8%A1%8C%E7%BB%93%E6%9E%9C%E8%AF%B4%E6%98%8E%E4%BB%80%E4%B9%88"><span class="toc-number">1.8.9.</span> <span class="toc-text">7.9 运行结果说明什么</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AB%E3%80%81%E5%87%BD%E6%95%B0%E9%80%9F%E6%9F%A5%E8%A1%A8"><span class="toc-number">1.9.</span> <span class="toc-text">八、函数速查表</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#8-1-%E8%BF%9B%E7%A8%8B%E7%9B%B8%E5%85%B3"><span class="toc-number">1.9.1.</span> <span class="toc-text">8.1 进程相关</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#8-2-waitpid-%E7%9A%84%E5%8F%82%E6%95%B0"><span class="toc-number">1.9.2.</span> <span class="toc-text">8.2 waitpid 的参数</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#8-3-%E4%BF%A1%E5%8F%B7%E7%9B%B8%E5%85%B3"><span class="toc-number">1.9.3.</span> <span class="toc-text">8.3 信号相关</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#8-4-%E5%A5%97%E6%8E%A5%E5%AD%97%E7%9B%B8%E5%85%B3%EF%BC%88%E6%9C%AC%E7%AB%A0%E7%94%A8%E5%88%B0%EF%BC%89"><span class="toc-number">1.9.4.</span> <span class="toc-text">8.4 套接字相关（本章用到）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B9%9D%E3%80%81%E6%98%93%E9%94%99%E7%82%B9%E6%B8%85%E5%8D%95"><span class="toc-number">1.10.</span> <span class="toc-text">九、易错点清单</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E3%80%81%E8%AF%BE%E5%A0%82%E8%AF%B4%E6%B3%95%E4%B8%8E%E5%AE%9E%E9%99%85%E6%83%85%E5%86%B5%E7%9A%84%E5%87%A0%E7%82%B9%E8%A1%A5%E5%85%85"><span class="toc-number">1.11.</span> <span class="toc-text">十、课堂说法与实际情况的几点补充</span></a></li></ol></li></ol></div><div class="sidebar_tags sidebar_container"><h3 class="sidebar_title"><i class="yufont icon-24gl-folderOpen"></i>分类</h3><div class="archive_lists"><ul class="category-list"></ul></div></div><div class="sidebar_tags sidebar_container"><h3 class="sidebar_title"><i class="yufont icon-tag"></i>标签</h3></div></div></div><footer class="footer"> <div class="footer_bottom"><div class="footer_box"><div class="copy"><span>主题</span><a target="_blank" rel="noopener" href="https://hexo.io/zh-cn">Hexo</a><span>模板</span><a href="/">Hexo</a></div><div class="copy"><span>© 2022<a href="/">Hexo</a>鲁ICP备2022003990号</span></div></div></div></footer><script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.1/jquery.min.js"> </script><script src="/assets/lib/prettify/prettify.js"> </script><script src="/assets/lib/fancybox/fancybox.js"> </script><script src="/assets/js/app.js"> </script></div></body></html>
