@@ -891,14 +891,14 @@
 </tr>
 </tbody></table>
 <h3 id="8-4-一张图记住全章"><a href="#8-4-一张图记住全章" class="headerlink" title="8.4 一张图记住全章"></a>8.4 一张图记住全章</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line">启动 ──► fork（分身）──► 子进程里 exec（换节目）</span><br><span class="line">                    │</span><br><span class="line">                    ├─ 运行中出事 ──► signal + setjmp/longjmp（存档读档）</span><br><span class="line">                    │</span><br><span class="line">                    └─ 干完活 ──► exit / _exit / abort（收工）</span><br><span class="line">                                      │</span><br><span class="line">                              父进程 wait / waitpid（办离职手续）</span><br><span class="line">                                      │</span><br><span class="line">                              WIFEXITED / WIFSIGNALED / WIFSTOPPED（问死因）</span><br><span class="line"></span><br><span class="line">随时可查：getpid / getppid / getpgrp / getpriority（我是谁、我爸是谁、我排第几）</span><br><span class="line">随时可改：setpgid / setpriority / nice（换部门、调排队顺序，需要权限）</span><br></pre></td></tr></table></figure>
-</div><div class="article_tags"><span> <i class="yufont icon-tag"></i> 标签: </span></div></article><div class="article-copyright"><p>标题: <a href="/2026/12/13/9.%E8%BF%9B%E7%A8%8B%E6%8E%A7%E5%88%B6/">9.进程控制</a></p><p> 链接: <a href="/2026/12/13/9.%E8%BF%9B%E7%A8%8B%E6%8E%A7%E5%88%B6/">http://example.com/2026/12/13/9.%E8%BF%9B%E7%A8%8B%E6%8E%A7%E5%88%B6/</a></p><p> 版权声明: 若无特殊标注皆为 FY 原创版权, 转载请以链接形式注明作者及原始出处</p><p>最后编辑时间: 2026-12-13</p></div><div class="page_turning"><a class="page_up" href="/2026/12/12/10.TCP%E5%9B%9E%E5%A3%B0%E6%9C%8D%E5%8A%A1%E5%99%A8%E5%92%8C%E5%AE%A2%E6%88%B7%E7%AB%AF/"
-  style="background-image:url(/assets/images/random/13.jpg)">
+</div><div class="article_tags"><span> <i class="yufont icon-tag"></i> 标签: </span></div></article><div class="article-copyright"><p>标题: <a href="/2026/12/13/9.%E8%BF%9B%E7%A8%8B%E6%8E%A7%E5%88%B6/">9.进程控制</a></p><p> 链接: <a href="/2026/12/13/9.%E8%BF%9B%E7%A8%8B%E6%8E%A7%E5%88%B6/">http://example.com/2026/12/13/9.%E8%BF%9B%E7%A8%8B%E6%8E%A7%E5%88%B6/</a></p><p> 版权声明: 若无特殊标注皆为 FY 原创版权, 转载请以链接形式注明作者及原始出处</p><p>最后编辑时间: 2026-12-14</p></div><div class="page_turning"><a class="page_up" href="/2026/12/12/10.TCP%E5%9B%9E%E5%A3%B0%E6%9C%8D%E5%8A%A1%E5%99%A8%E5%92%8C%E5%AE%A2%E6%88%B7%E7%AB%AF/"
+  style="background-image:url(/assets/images/random/28.jpg)">
   <div class="inner"><span>上一篇:</span>
     <p>10.TCP回声服务器和客户端</p>
   </div>
 </a>
 <a class="page_down" href="javascript:;"
-style="background-image:url(/assets/images/random/27.jpg)">
+style="background-image:url(/assets/images/random/11.jpg)">
 <div class="inner"><span>下一篇:</span>
   <p>已经没有下一篇了</p>
 </div>
